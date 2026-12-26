@@ -334,6 +334,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             return self.send(200, (HERE / "app" / "app.html").read_bytes(), "text/html; charset=utf-8")
+        if self.path == "/robots.txt":
+            return self.send(200, (HERE / "robots.txt").read_bytes(), "text/plain; charset=utf-8")
+        if self.path == "/sitemap.xml":
+            return self.send(200, (HERE / "sitemap.xml").read_bytes(), "application/xml; charset=utf-8")
         url = urlsplit(self.path)
         if url.path == "/api/report":
             return self.send(200, report())
