@@ -75,7 +75,11 @@ async function post(url,body){
   }catch{$('note').textContent='Not saved: the server is not reachable.'}
   await load();
 }
-const decide=(r,decision)=>post('api/decision',JSON.stringify({event_id:r.event_id,decision}));
+const decide=async(r,decision)=>{
+  $('product').value=r.parcel_id;hit=r.event_id;
+  await post('api/decision',JSON.stringify({event_id:r.event_id,decision}));
+  drawLine();$('track').scrollIntoView({behavior:'smooth',block:'start'});
+};
 function button(text,r,decision,cls){const b=el('button',text,cls);b.onclick=()=>decide(r,decision);return b}
 
 function draw(){

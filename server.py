@@ -8,11 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 COLS = "event_id,parcel_id,timestamp,zone,device_id,asset_id,job_id,service,quantity,unit,rate_inr,status,approval".split(",")
-DB = HERE / "database" / "portguard.db"  # central live database; port-data stays untouched
-DB.parent.mkdir(exist_ok=True)
-if (HERE / "port-data" / "portguard.db").exists() and not DB.exists():
-    (HERE / "port-data" / "portguard.db").rename(DB)  # keep decisions saved by the earlier version
-db = sqlite3.connect(DB, check_same_thread=False)
+db = sqlite3.connect(":memory:", check_same_thread=False)
 db.row_factory = sqlite3.Row
 lock = threading.RLock()
 db.executescript(f"""
