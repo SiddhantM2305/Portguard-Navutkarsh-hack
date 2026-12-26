@@ -1,0 +1,315 @@
+[
+ {
+  "id": "tab",
+  "type": "tab",
+  "label": "Portguard"
+ },
+ {
+  "id": "start",
+  "type": "inject",
+  "z": "tab",
+  "x": 120,
+  "y": 40,
+  "name": "Load CSV",
+  "once": true,
+  "onceDelay": 1,
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "payload": "",
+  "payloadType": "date",
+  "wires": [
+   [
+    "csvpath"
+   ]
+  ]
+ },
+ {
+  "id": "csvpath",
+  "type": "function",
+  "z": "tab",
+  "x": 280,
+  "y": 40,
+  "name": "csvpath",
+  "func": "msg.filename=env.get('PORTGUARD_DIR')+'/port-data/Port_parcel_1000.csv';\nreturn msg;",
+  "outputs": 1,
+  "wires": [
+   [
+    "csvfile"
+   ]
+  ]
+ },
+ {
+  "id": "csvfile",
+  "type": "file in",
+  "z": "tab",
+  "x": 440,
+  "y": 40,
+  "filename": "filename",
+  "filenameType": "msg",
+  "format": "utf8",
+  "encoding": "utf8",
+  "wires": [
+   [
+    "parse"
+   ]
+  ]
+ },
+ {
+  "id": "parse",
+  "type": "csv",
+  "z": "tab",
+  "x": 600,
+  "y": 40,
+  "sep": ",",
+  "hdrin": true,
+  "hdrout": "none",
+  "multi": "mult",
+  "ret": "\\n",
+  "skip": "0",
+  "strings": true,
+  "temp": "",
+  "wires": [
+   [
+    "store"
+   ]
+  ]
+ },
+ {
+  "id": "store",
+  "type": "function",
+  "z": "tab",
+  "x": 740,
+  "y": 40,
+  "name": "store",
+  "func": "flow.set('rows',msg.payload);\nnode.status({text:msg.payload.length+' rows loaded'});\nreturn null;",
+  "outputs": 1,
+  "wires": [
+   []
+  ]
+ },
+ {
+  "id": "page",
+  "type": "http in",
+  "z": "tab",
+  "x": 120,
+  "y": 100,
+  "url": "/portguard",
+  "method": "get",
+  "wires": [
+   [
+    "pagepath"
+   ]
+  ]
+ },
+ {
+  "id": "pagepath",
+  "type": "function",
+  "z": "tab",
+  "x": 280,
+  "y": 100,
+  "name": "pagepath",
+  "func": "msg.filename=env.get('PORTGUARD_DIR')+'/app/app.html';\nreturn msg;",
+  "outputs": 1,
+  "wires": [
+   [
+    "pagefile"
+   ]
+  ]
+ },
+ {
+  "id": "pagefile",
+  "type": "file in",
+  "z": "tab",
+  "x": 440,
+  "y": 100,
+  "filename": "filename",
+  "filenameType": "msg",
+  "format": "utf8",
+  "encoding": "utf8",
+  "wires": [
+   [
+    "pageres"
+   ]
+  ]
+ },
+ {
+  "id": "pageres",
+  "type": "http response",
+  "z": "tab",
+  "x": 800,
+  "y": 100,
+  "statusCode": "",
+  "headers": {
+   "content-type": "text/html; charset=utf-8"
+  },
+  "wires": []
+ },
+ {
+  "id": "getrows",
+  "type": "http in",
+  "z": "tab",
+  "x": 120,
+  "y": 160,
+  "url": "/api/rows",
+  "method": "get",
+  "wires": [
+   [
+    "rows"
+   ]
+  ]
+ },
+ {
+  "id": "rows",
+  "type": "function",
+  "z": "tab",
+  "x": 440,
+  "y": 160,
+  "name": "rows",
+  "func": "const rows=flow.get('rows');\nmsg.statusCode=rows?200:503;\nmsg.payload=rows||{error:'CSV not loaded'};\nreturn msg;",
+  "outputs": 1,
+  "wires": [
+   [
+    "rowsres"
+   ]
+  ]
+ },
+ {
+  "id": "rowsres",
+  "type": "http response",
+  "z": "tab",
+  "x": 800,
+  "y": 160,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "decide",
+  "type": "http in",
+  "z": "tab",
+  "x": 120,
+  "y": 220,
+  "url": "/api/decision",
+  "method": "post",
+  "wires": [
+   [
+    "decision"
+   ]
+  ]
+ },
+ {
+  "id": "decision",
+  "type": "function",
+  "z": "tab",
+  "x": 440,
+  "y": 220,
+  "name": "decision",
+  "func": "const {event_id,decision}=msg.payload;\nconst r=(flow.get('rows')||[]).find(x=>x.event_id===event_id);\nif(!r||!['approve','hold'].includes(decision)){msg.statusCode=400;msg.payload={error:'bad request'};return [msg,null];}\nif(decision==='approve')r.approval='approved';else r.decision='hold';\nmsg.payload={result:'saved'};\nreturn [msg,{payload:{text:event_id+': '+decision+' saved'}}];",
+  "outputs": 2,
+  "wires": [
+   [
+    "decres"
+   ],
+   [
+    "ws"
+   ]
+  ]
+ },
+ {
+  "id": "decres",
+  "type": "http response",
+  "z": "tab",
+  "x": 800,
+  "y": 220,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "httpevent",
+  "type": "http in",
+  "z": "tab",
+  "x": 120,
+  "y": 300,
+  "url": "/api/event",
+  "method": "post",
+  "wires": [
+   [
+    "event"
+   ]
+  ]
+ },
+ {
+  "id": "mqtt",
+  "type": "mqtt in",
+  "z": "tab",
+  "x": 120,
+  "y": 360,
+  "topic": "port/events",
+  "qos": "1",
+  "datatype": "json",
+  "broker": "broker",
+  "wires": [
+   [
+    "event"
+   ]
+  ]
+ },
+ {
+  "id": "event",
+  "type": "function",
+  "z": "tab",
+  "x": 440,
+  "y": 320,
+  "name": "event",
+  "func": "const COLS='event_id,parcel_id,timestamp,zone,device_id,asset_id,job_id,service,quantity,unit,rate_inr,status,approval'.split(',');\nconst rows=flow.get('rows'), m=msg.payload||{};\nconst done=(code,text,changed)=>{\n  msg.statusCode=code; msg.payload={result:text};\n  return [msg.res?msg:null, changed===null?null:{payload:{text}}];\n};\nif(!rows) return done(503,'CSV not loaded',null);\nconst id=String(m.event_id||'').replace(/^LIVE-/,'');\nif(!id) return done(400,'Rejected: event_id missing');\nconst r=rows.find(x=>x.event_id==='LIVE-'+id)||rows.find(x=>x.event_id===id);\nif(r){\n  const diff=COLS.slice(1).filter(c=>m[c]!==undefined&&String(m[c])!==String(r[c]));\n  if(!diff.length) return done(200,id+': repeated message ignored');\n  if(diff.some(c=>c!=='status'&&c!=='approval')) return done(409,id+': conflicting data rejected');\n  diff.forEach(c=>r[c]=String(m[c])); r.updated=true;\n  return done(200,r.event_id+': '+diff.map(c=>c+' is now '+r[c]).join(', '));\n}\nif(COLS.some(c=>m[c]===undefined)) return done(400,id+': rejected, fields missing');\nconst row={}; COLS.forEach(c=>row[c]=String(m[c])); row.event_id='LIVE-'+id;\nrows.push(row);\nreturn done(201,row.event_id+': new live record');",
+  "outputs": 2,
+  "wires": [
+   [
+    "eventres"
+   ],
+   [
+    "ws"
+   ]
+  ]
+ },
+ {
+  "id": "eventres",
+  "type": "http response",
+  "z": "tab",
+  "x": 800,
+  "y": 300,
+  "statusCode": "",
+  "headers": {},
+  "wires": []
+ },
+ {
+  "id": "ws",
+  "type": "websocket out",
+  "z": "tab",
+  "x": 800,
+  "y": 360,
+  "server": "wsl",
+  "client": "",
+  "wires": []
+ },
+ {
+  "id": "wsl",
+  "type": "websocket-listener",
+  "path": "/ws/updates",
+  "wholemsg": "false"
+ },
+ {
+  "id": "broker",
+  "type": "mqtt-broker",
+  "name": "local",
+  "broker": "localhost",
+  "port": "1883",
+  "protocolVersion": "4",
+  "keepalive": "60",
+  "cleansession": true
+ }
+]

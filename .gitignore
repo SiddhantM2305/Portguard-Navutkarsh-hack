@@ -1,5 +1,25 @@
-#env
-/env
+# Python virtual environment and cache
+env/
+__pycache__/
+*.pyc
 
-#temp
-/temp
+# Scratch files
+temp/
+
+# Node / Node-RED
+node_modules/
+flows_cred.json
+.config*.json
+*.backup
+*.log
+
+# Secrets
+.env
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Data
+port-data/
