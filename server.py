@@ -325,15 +325,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
+    def do_OPTIONS(self):
+        self.send(204, b"", "text/plain")
+
     def do_GET(self):
         if self.path == "/":
             return self.send(200, (HERE / "app" / "app.html").read_bytes(), "text/html; charset=utf-8")
+        if self.path == "/sim":
+            return self.send(200, (HERE / "app" / "sim.html").read_bytes(), "text/html; charset=utf-8")
         if self.path == "/robots.txt":
             return self.send(200, (HERE / "robots.txt").read_bytes(), "text/plain; charset=utf-8")
         if self.path == "/sitemap.xml":

@@ -74,13 +74,17 @@ class PortguardTests(unittest.TestCase):
             return exc.code, exc.read().decode("utf-8")
 
     def test_baseline_csv_and_seo_routes(self):
-        """Verify baseline import stats, HTML meta tags, robots.txt, and sitemap.xml."""
+        """Verify baseline import stats, HTML meta tags, simulator, robots.txt, and sitemap.xml."""
         code, html = self.request("/")
         self.assertEqual(code, 200)
         self.assertIn('<meta name="description"', html)
         self.assertIn('property="og:title"', html)
         self.assertIn('rel="canonical"', html)
         self.assertIn("application/ld+json", html)
+
+        sim_code, sim_html = self.request("/sim")
+        self.assertEqual(sim_code, 200)
+        self.assertIn("RFID GATE", sim_html)
 
         self.assertEqual(self.request("/robots.txt")[0], 200)
         self.assertEqual(self.request("/sitemap.xml")[0], 200)

@@ -311,5 +311,252 @@
   "protocolVersion": "4",
   "keepalive": "60",
   "cleansession": true
+ },
+ {
+  "id": "rfid_tab",
+  "type": "tab",
+  "label": "RFID Gate Sender"
+ },
+ {
+  "id": "rfid_health_in",
+  "type": "http in",
+  "z": "rfid_tab",
+  "name": "GET /rfid-health",
+  "url": "/rfid-health",
+  "method": "get",
+  "upload": false,
+  "wires": [
+   [
+    "rfid_health_fn"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_health_fn",
+  "type": "function",
+  "z": "rfid_tab",
+  "name": "Health + CORS",
+  "func": "msg.statusCode = 200;\nmsg.headers = {\n  'Access-Control-Allow-Origin': '*',\n  'Content-Type': 'application/json'\n};\nmsg.payload = { ok: true, service: 'node-red-rfid-sender', target: 'http://127.0.0.1:8000/api/event' };\nreturn msg;",
+  "outputs": 1,
+  "wires": [
+   [
+    "rfid_health_out"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_health_out",
+  "type": "http response",
+  "z": "rfid_tab",
+  "name": "Health Response",
+  "wires": []
+ },
+ {
+  "id": "rfid_opt_in",
+  "type": "http in",
+  "z": "rfid_tab",
+  "name": "OPTIONS /rfid-scan",
+  "url": "/rfid-scan",
+  "method": "options",
+  "upload": false,
+  "wires": [
+   [
+    "rfid_opt_fn"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_opt_fn",
+  "type": "function",
+  "z": "rfid_tab",
+  "name": "CORS Preflight",
+  "func": "msg.statusCode = 204;\nmsg.headers = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Methods': 'POST, OPTIONS',\n  'Access-Control-Allow-Headers': 'Content-Type'\n};\nmsg.payload = '';\nreturn msg;",
+  "outputs": 1,
+  "wires": [
+   [
+    "rfid_opt_out"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_opt_out",
+  "type": "http response",
+  "z": "rfid_tab",
+  "name": "Preflight Response",
+  "wires": []
+ },
+ {
+  "id": "rfid_http_in",
+  "type": "http in",
+  "z": "rfid_tab",
+  "name": "RFID Reader Webhook",
+  "url": "/rfid-scan",
+  "method": "post",
+  "upload": false,
+  "wires": [
+   [
+    "rfid_enrich"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_inject",
+  "type": "inject",
+  "z": "rfid_tab",
+  "name": "Simulate RFID Tag Pass",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"tag_uid\":\"EPC-9042\",\"parcel_id\":\"P9042\",\"zone\":\"Z1\",\"device_id\":\"D096\",\"asset_id\":\"A901\",\"service\":\"gate_pass\",\"quantity\":1}",
+  "payloadType": "json",
+  "x": 160,
+  "y": 220,
+  "wires": [
+   [
+    "rfid_enrich"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_enrich",
+  "type": "function",
+  "z": "rfid_tab",
+  "name": "RFID -> Portguard JSON",
+  "func": "const TARIFF = {\n  gate_pass: ['crossing', 40],\n  cargo_transfer: ['tonne', 85],\n  reefer_power: ['kWh', 12],\n  yard_cleaning: ['minute', 5],\n  safety_alert: ['incident', 0]\n};\nlet raw = msg.payload;\nif (typeof raw === 'string') {\n  try { raw = JSON.parse(raw); } catch { raw = {}; }\n}\nlet svc = raw.service || 'gate_pass';\nif (svc === 'safety_monitoring') svc = 'safety_alert';\nconst [defUnit, defRate] = TARIFF[svc] || ['unit', 0];\nconst hwUnits = new Set(['pass', 'kg', 'volt', 'worker_checkin']);\nconst unit = (!raw.unit || hwUnits.has(raw.unit)) ? defUnit : String(raw.unit);\nconst rate = (raw.rate_inr !== undefined && !(Number(raw.rate_inr) === 0 && defRate > 0 && raw.unit && hwUnits.has(raw.unit))) ? raw.rate_inr : defRate;\nconst idSuffix = String(Date.now()).slice(-6);\nconst eventPayload = {\n  event_id: String(raw.event_id || ('E95' + idSuffix)),\n  parcel_id: String(raw.parcel_id || 'P9042'),\n  timestamp: String(raw.timestamp || new Date().toISOString()),\n  zone: String(raw.zone || 'Z1'),\n  device_id: raw.device_id !== undefined ? String(raw.device_id) : 'D096',\n  asset_id: String(raw.asset_id || 'A901'),\n  job_id: String(raw.job_id || ('J95' + idSuffix)),\n  service: svc,\n  quantity: String(raw.quantity !== undefined ? raw.quantity : 1),\n  unit,\n  rate_inr: String(rate),\n  status: String((!raw.status || ['detected', 'weight_updated', 'voltage_measured', 'worker_identified', 'alert'].includes(raw.status)) ? 'verified' : raw.status),\n  approval: String(raw.approval === 'pending' ? 'approved' : (raw.approval || 'approved'))\n};\nmsg.eventPayload = eventPayload;\nmsg.payload = eventPayload;\nmsg.headers = { 'Content-Type': 'application/json' };\nnode.status({ fill: 'blue', shape: 'dot', text: eventPayload.parcel_id + ' @ ' + eventPayload.zone + ' (' + svc + ')' });\nreturn msg;",
+  "outputs": 1,
+  "x": 420,
+  "y": 160,
+  "wires": [
+   [
+    "rfid_post_8000"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_mqtt_inject",
+  "type": "inject",
+  "z": "rfid_tab",
+  "name": "MQTT RFID Pulse",
+  "props": [
+   {
+    "p": "payload"
+   }
+  ],
+  "repeat": "",
+  "crontab": "",
+  "once": false,
+  "onceDelay": 0.1,
+  "topic": "",
+  "payload": "{\"parcel_id\":\"P9055\",\"zone\":\"Z2\",\"device_id\":\"D077\",\"asset_id\":\"A705\",\"service\":\"gate_pass\",\"quantity\":1}",
+  "payloadType": "json",
+  "x": 160,
+  "y": 280,
+  "wires": [
+   [
+    "rfid_mqtt_prep"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_mqtt_prep",
+  "type": "function",
+  "z": "rfid_tab",
+  "name": "Build MQTT Payload",
+  "func": "const raw = msg.payload || {};\nconst s = String(Date.now()).slice(-6);\nmsg.payload = JSON.stringify({\n  event_id: 'E96' + s,\n  parcel_id: raw.parcel_id || 'P9055',\n  timestamp: new Date().toISOString(),\n  zone: raw.zone || 'Z2',\n  device_id: raw.device_id || 'D077',\n  asset_id: raw.asset_id || 'A705',\n  job_id: 'J96' + s,\n  service: raw.service || 'gate_pass',\n  quantity: String(raw.quantity || 1),\n  unit: 'crossing',\n  rate_inr: '40',\n  status: 'verified',\n  approval: 'approved'\n});\nreturn msg;",
+  "outputs": 1,
+  "x": 420,
+  "y": 280,
+  "wires": [
+   [
+    "rfid_mqtt_out"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_post_8000",
+  "type": "http request",
+  "z": "rfid_tab",
+  "name": "POST :8000/api/event",
+  "method": "POST",
+  "ret": "obj",
+  "paytoqs": "ignore",
+  "url": "http://127.0.0.1:8000/api/event",
+  "tls": "",
+  "persist": false,
+  "proxy": "",
+  "insecureHTTPParser": false,
+  "authType": "",
+  "senderr": false,
+  "headers": [],
+  "x": 670,
+  "y": 160,
+  "wires": [
+   [
+    "rfid_wrap_res",
+    "rfid_debug"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_mqtt_out",
+  "type": "mqtt out",
+  "z": "rfid_tab",
+  "name": "MQTT port/events",
+  "topic": "port/events",
+  "qos": "1",
+  "retain": "false",
+  "respTopic": "",
+  "contentType": "",
+  "userProps": "",
+  "correl": "",
+  "expiry": "",
+  "broker": "broker",
+  "x": 660,
+  "y": 240,
+  "wires": []
+ },
+ {
+  "id": "rfid_wrap_res",
+  "type": "function",
+  "z": "rfid_tab",
+  "name": "Wrap + CORS",
+  "func": "const code = msg.statusCode || 200;\nconst result = (msg.payload && msg.payload.result) ? msg.payload.result : JSON.stringify(msg.payload);\nmsg.statusCode = code;\nmsg.headers = {\n  'Access-Control-Allow-Origin': '*',\n  'Content-Type': 'application/json'\n};\nmsg.payload = {\n  via: 'node-red',\n  status: code,\n  result,\n  forwarded: msg.eventPayload\n};\nreturn msg;",
+  "outputs": 1,
+  "x": 890,
+  "y": 140,
+  "wires": [
+   [
+    "rfid_http_out"
+   ]
+  ]
+ },
+ {
+  "id": "rfid_http_out",
+  "type": "http response",
+  "z": "rfid_tab",
+  "name": "Sender Response",
+  "wires": []
+ },
+ {
+  "id": "rfid_debug",
+  "type": "debug",
+  "z": "rfid_tab",
+  "name": "Receiver Ack",
+  "active": true,
+  "tosidebar": true,
+  "console": false,
+  "tostatus": false,
+  "complete": "payload",
+  "targetType": "msg",
+  "x": 890,
+  "y": 200,
+  "wires": []
  }
 ]

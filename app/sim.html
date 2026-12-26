@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portguard — RFID Sensor &amp; Node-RED Live Pipeline Simulator</title>
+<meta name="description" content="Interactive RFID gate sensor simulation sending live JSON telemetry through Node-RED to the Portguard receiver on port 8000.">
+<style>
+:root{--bg:#f3f6f7;--card:#fff;--ink:#0f2737;--mute:#5d727f;--line:#dde6ea;--ok:#0f6e58;--wait:#96560a;--bad:#b3261e;--accent:#0b5cad;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b161f;--card:#12222e;--ink:#e4edf1;--mute:#93a9b5;--line:#233946;--ok:#5fc9a9;--wait:#f0ae55;--bad:#ff8a80;--accent:#68b0ff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:20px 16px 56px}
+header,.row,.btns{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+header{justify-content:space-between;margin-bottom:16px}
+h1{font-size:1.25rem;margin:0}h2{font-size:.98rem;margin:0 0 8px}
+p{margin:2px 0;color:var(--mute);font-size:.86rem}
+a{color:inherit}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 11px}
+button{cursor:pointer}
+button.primary{background:var(--ok);border-color:var(--ok);color:var(--card);font-weight:600}
+button.active{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:.8rem;font-weight:600;border:1px solid var(--line);background:var(--card)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--wait)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+
+/* Physical RFID Gantry Animation */
+.stage{position:relative;height:142px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,transparent 0%,transparent 76%,rgba(128,128,128,.12) 76%,rgba(128,128,128,.12) 100%);overflow:hidden;margin-bottom:12px}
+.gantry{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:150px;text-align:center}
+.reader{background:var(--ink);color:var(--card);border-radius:8px;padding:5px 10px;font-size:.78rem;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.led{width:9px;height:9px;border-radius:50%;background:#667}
+.led.scan{background:#38bdf8;box-shadow:0 0 10px #38bdf8}
+.led.ok{background:#22c55e;box-shadow:0 0 10px #22c55e}
+.led.wait{background:#f59e0b;box-shadow:0 0 10px #f59e0b}
+.led.bad{background:#ef4444;box-shadow:0 0 10px #ef4444}
+.waves{position:absolute;left:50%;top:40px;transform:translateX(-50%);width:70px;height:36px;opacity:0;transition:opacity .2s}
+.waves.on{opacity:1}
+.waves span{position:absolute;inset:0;border:2px solid var(--accent);border-top:0;border-radius:0 0 40px 40px;animation:pulse .7s ease-out infinite}
+.waves span:nth-child(2){inset:6px 10px;animation-delay:.2s}
+@keyframes pulse{0%{opacity:1;transform:scale(.85)}100%{opacity:0;transform:scale(1.25)}}
+.belt{position:absolute;left:0;right:0;bottom:22px;height:8px;background:repeating-linear-gradient(90deg,var(--line) 0 14px,transparent 14px 28px)}
+.crate{position:absolute;bottom:30px;left:-140px;width:128px;height:58px;border:2px solid var(--ink);background:var(--bg);border-radius:7px;padding:5px 8px;font-size:.74rem;display:flex;flex-direction:column;justify-content:center;transition:left .75s cubic-bezier(.22,.61,.36,1),border-color .2s}
+.crate strong{font-size:.82rem}
+.crate .tag{color:var(--accent);font-family:monospace;font-size:.72rem}
+
+/* 4-Node Pipeline */
+.pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
+.node{border:1px solid var(--line);border-radius:8px;padding:10px;position:relative;transition:border-color .2s,box-shadow .2s}
+.node.lit{border-color:var(--accent);box-shadow:0 0 0 2px rgba(11,92,173,.18)}
+.node.ok{border-color:var(--ok)}.node.wait{border-color:var(--wait)}.node.bad{border-color:var(--bad)}
+.node small{display:block;font-size:.72rem;text-transform:uppercase;color:var(--mute)}
+.node strong{font-size:.88rem}
+.node .sub{font-size:.78rem;color:var(--mute);margin-top:3px;min-height:1.2em}
+
+/* Forms & Grids */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--mute)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:740px){.pipe,.split{grid-template-columns:1fr}}
+pre{margin:6px 0 0;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:12px/1.4 ui-monospace,monospace;overflow:auto;max-height:230px}
+.log{max-height:210px;overflow:auto;font-size:.82rem}
+.log-item{padding:6px 0;border-bottom:1px solid var(--line)}
+.badge{display:inline-block;padding:1px 7px;border-radius:99px;font-size:.74rem;font-weight:600;margin-right:6px}
+.b-ok{background:rgba(15,110,88,.14);color:var(--ok)}.b-wait{background:rgba(150,86,10,.15);color:var(--wait)}.b-bad{background:rgba(179,38,30,.15);color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>RFID Sensor → Node-RED → Port 8000 Receiver</h1>
+    <p>Physical RFID gate scan simulation pushing live JSON into <code>portguard.db</code></p>
+  </div>
+  <div class="row">
+    <span class="pill" id="nr-pill"><span class="dot" id="nr-dot"></span><span id="nr-status">Checking Node-RED :1880...</span></span>
+    <span class="pill"><span class="dot ok"></span><span>Receiver :8000 Live</span></span>
+    <a href="/">← Open Main Dashboard</a>
+  </div>
+</header>
+
+<section class="card">
+  <div class="stage" aria-label="RFID Conveyor Gate">
+    <div class="gantry">
+      <div class="reader"><span class="led" id="led"></span>RFID GATE <span id="gate-dev">D096</span></div>
+    </div>
+    <div class="waves" id="waves"><span></span><span></span></div>
+    <div class="belt"></div>
+    <div class="crate" id="crate">
+      <strong id="crate-pid">P9042</strong>
+      <span class="tag" id="crate-tag">EPC-9042</span>
+      <span id="crate-zone">Z1 · gate_pass</span>
+    </div>
+  </div>
+
+  <div class="pipe">
+    <div class="node" id="n1"><small>Step 1 · Edge Hardware</small><strong>RFID Gate Reader</strong><div class="sub" id="n1-sub">Waiting for parcel tag…</div></div>
+    <div class="node" id="n2"><small>Step 2 · Sender Flow</small><strong>Node-RED (:1880)</strong><div class="sub" id="n2-sub">POST /rfid-scan</div></div>
+    <div class="node" id="n3"><small>Step 3 · Central API</small><strong>Port 8000 Receiver</strong><div class="sub" id="n3-sub">POST /api/event</div></div>
+    <div class="node" id="n4"><small>Step 4 · SQLite + Rules</small><strong>Firewall &amp; DB</strong><div class="sub" id="n4-sub">Ready</div></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>1-Click RFID Gate Scenarios</h2>
+  <div class="btns" style="margin-bottom:12px">
+    <button class="primary" id="sc-gate">1. RFID Gate Pass (Valid)</button>
+    <button id="sc-cargo">2. RFID Cargo Transfer (Valid)</button>
+    <button id="sc-ghost">3. Ghost Scan (No Gate Pass)</button>
+    <button id="sc-travel">4. Impossible Travel (Z1→Z6, 2m)</button>
+    <button id="sc-asset">5. Asset Conflict + Qty Spike</button>
+    <button id="sc-dup">6. RFID Double-Read (Replay)</button>
+    <button id="sc-tamper">7. Tampered Rate (409)</button>
+    <button id="auto-btn">▶ Auto-Stream Conveyor</button>
+  </div>
+
+  <div class="grid">
+    <label>Parcel ID<input id="f-parcel" value="P9042"></label>
+    <label>Zone<select id="f-zone"><option>Z1</option><option>Z2</option><option>Z3</option><option>Z4</option><option>Z5</option><option>Z6</option></select></label>
+    <label>Service<select id="f-service"><option value="gate_pass">gate_pass (₹40/crossing)</option><option value="cargo_transfer">cargo_transfer (₹85/tonne)</option><option value="reefer_power">reefer_power (₹12/kWh)</option><option value="yard_cleaning">yard_cleaning (₹5/min)</option><option value="safety_alert">safety_alert (₹0)</option></select></label>
+    <label>Quantity<input id="f-qty" type="number" value="1" min="0"></label>
+    <label>RFID Reader (device_id)<input id="f-device" value="D096"></label>
+    <label>Asset ID<input id="f-asset" value="A901"></label>
+    <label>Rate (₹)<input id="f-rate" type="number" value="40"></label>
+    <label style="justify-content:flex-end"><button class="primary" id="send-custom">Scan Custom Parcel</button></label>
+  </div>
+</section>
+
+<div class="split">
+  <section class="card">
+    <h2>JSON Payload Transmitted</h2>
+    <p id="route-desc">Waiting for first scan…</p>
+    <pre id="json-out">{}</pre>
+  </section>
+  <section class="card">
+    <h2>Port 8000 Receiver &amp; DB Live Feed</h2>
+    <p id="db-stats">Loading live DB totals…</p>
+    <div class="log" id="feed"></div>
+  </section>
+</div>
+
+<section class="card" id="hw-twin">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px">
+    <div>
+      <h2>Dual-ESP32 Hardware Circuit Twin (<code>ewsim-project-7485</code> / <code>ewcircuit.json</code>)</h2>
+      <p>Simulates <code>ESP32-1</code> (RC522 Cargo/Worker RFID, Servo GPIO25, HX711 Load Cell, Voltage ADC) + <code>ESP32-2</code> (MQ-2, MQ-135, DHT11, E-Stop) over UART2 → USB Serial → Node-RED → Port 8000</p>
+    </div>
+    <span class="pill"><span class="dot ok" id="uart-dot"></span><span id="uart-txt">UART2 115200 (GPIO16/17)</span></span>
+  </div>
+  <div class="split">
+    <div class="node">
+      <small>ESP32-DevKitC 1 · ESP1-PORT-CONTROLLER</small>
+      <strong>Gate, Cargo &amp; Reefer Controller</strong>
+      <div class="grid" style="margin-top:8px">
+        <label>Cargo Tag UID (RC522 #1 · SS5)<input id="hw-cargo-uid" value="A4F91C02"></label>
+        <label>Worker Badge (RC522 #2 · SS21)<input id="hw-worker-uid" value="W7710B22"></label>
+        <label>Load Cell HX711 (kg · GPIO26/27)<input id="hw-weight" type="range" min="1" max="90" value="32"><span id="hw-weight-val">32 kg</span></label>
+        <label>Reefer Voltage ADC (V · GPIO35)<input id="hw-volt" type="range" min="1" max="48" value="24"><span id="hw-volt-val">24 V</span></label>
+      </div>
+      <div class="btns" style="margin-top:10px">
+        <button class="primary" id="hw-btn-cargo">Scan Cargo RFID (Servo: <span id="servo-ang">0°</span>)</button>
+        <button id="hw-btn-worker">Scan Worker RFID</button>
+        <button id="hw-btn-weight">Send HX711 Weight</button>
+        <button id="hw-btn-volt">Send Reefer Voltage</button>
+      </div>
+    </div>
+    <div class="node">
+      <small>ESP32-DevKitC 2 · ESP2-SAFETY-CONTROLLER</small>
+      <strong>Gas, Temp &amp; Emergency Monitor (UART2 → ESP1)</strong>
+      <div class="grid" style="margin-top:8px">
+        <label>MQ-2 Gas ADC (GPIO34 · &gt;2000)<input id="hw-mq2" type="range" min="200" max="3800" value="650"><span id="hw-mq2-val">650 ADC</span></label>
+        <label>MQ-135 Air ADC (GPIO35 · &gt;2000)<input id="hw-mq135" type="range" min="200" max="3800" value="720"><span id="hw-mq135-val">720 ADC</span></label>
+        <label>DHT11 Temp / Hum (GPIO4)<input id="hw-temp" type="number" value="28.5" step="0.5"></label>
+        <label>Zone<select id="hw-zone"><option>Z1</option><option>Z2</option><option>Z3</option><option>Z4</option><option>Z5</option><option>Z6</option></select></label>
+      </div>
+      <div class="btns" style="margin-top:10px">
+        <button id="hw-btn-safety">Send ESP32-2 Safety Telemetry</button>
+        <button id="hw-btn-estop" style="border-color:var(--bad);color:var(--bad)">🚨 Trigger E-Stop (GPIO27 LOW)</button>
+      </div>
+    </div>
+  </div>
+  <p style="margin-top:10px">Raw ESP32 USB Serial Frame (<code>Serial.println()</code> before Node-RED tariff normalization):</p>
+  <pre id="hw-serial">{ "status": "Ready — trigger any ESP32-1 or ESP32-2 sensor above" }</pre>
+</section>
+</main>
+<script>
+const TARIFF={gate_pass:['crossing',40],cargo_transfer:['tonne',85],reefer_power:['kWh',12],yard_cleaning:['minute',5],safety_alert:['incident',0]};
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let nodeRedAlive=false,lastSent=null,autoTimer=null,seq=0;
+
+async function checkNodeRed(){
+  try{
+    const res=await fetch('http://127.0.0.1:1880/rfid-health',{signal:AbortSignal.timeout(1200)});
+    nodeRedAlive=res.ok;
+  }catch{nodeRedAlive=false}
+  $('nr-dot').className='dot '+(nodeRedAlive?'ok':'');
+  $('nr-status').textContent=nodeRedAlive?'Node-RED :1880 Connected':'Node-RED :1880 Offline (Direct :8000 fallback)';
+}
+
+async function refreshDbStats(){
+  try{
+    const d=await (await fetch('/api/rows')).json();
+    const s=d.summary||{};
+    $('db-stats').textContent=`DB Events: ${s.total_events||0} · Approved: ₹${Math.round(s.approved_inr||0).toLocaleString('en-IN')} · Live: ₹${Math.round(s.live_approved_inr||0).toLocaleString('en-IN')} · Firewall Holds: ${s.firewall_flagged_events||0}`;
+  }catch{}
+}
+
+function setNode(n,cls,sub){
+  const el=$('n'+n);
+  el.className='node'+(cls?' '+cls:'');
+  if(sub!==undefined)$('n'+n+'-sub').textContent=sub;
+}
+
+async function transmitScan(raw){
+  const svc=raw.service||'gate_pass';
+  const [unit,defRate]=TARIFF[svc]||['unit',0];
+  const uid=String(Date.now()).slice(-6);
+  const payload={
+    event_id:raw.event_id||('E95'+uid+(++seq%10)),
+    parcel_id:raw.parcel_id,
+    timestamp:raw.timestamp||new Date().toISOString(),
+    zone:raw.zone,
+    device_id:raw.device_id,
+    asset_id:raw.asset_id,
+    job_id:raw.job_id||('J95'+uid),
+    service:svc,
+    quantity:String(raw.quantity),
+    unit:unit,
+    rate_inr:String(raw.rate_inr!==undefined?raw.rate_inr:defRate),
+    status:'verified',
+    approval:'approved'
+  };
+  lastSent=payload;
+
+  // Step 1: Animate parcel approaching & reading at RFID gate
+  ['n1','n2','n3','n4'].forEach((_,i)=>setNode(i+1,'',''));
+  $('crate').style.transition='none';
+  $('crate').style.left='-140px';
+  $('crate-pid').textContent=payload.parcel_id;
+  $('crate-tag').textContent='EPC-'+payload.parcel_id.replace(/\D/g,'').padStart(4,'0');
+  $('crate-zone').textContent=`${payload.zone} · ${payload.service}`;
+  $('gate-dev').textContent=payload.device_id||'MISSING';
+  void $('crate').offsetWidth;
+
+  $('crate').style.transition='left .65s cubic-bezier(.22,.61,.36,1)';
+  $('crate').style.left='calc(50% - 64px)';
+  $('led').className='led scan';
+  $('waves').classList.add('on');
+  setNode(1,'lit',`Tag ${payload.parcel_id} read @ ${payload.zone}`);
+  await sleep(500);
+
+  // Step 2: Route through Node-RED (:1880/rfid-scan) or direct fallback (:8000/api/event)
+  let usedNodeRed=false,resCode=0,resText='',forwarded=payload;
+  $('json-out').textContent=JSON.stringify(payload,null,2);
+
+  if(nodeRedAlive){
+    setNode(2,'lit','Forwarding via Node-RED :1880…');
+    $('route-desc').textContent='Route: RFID Sensor → Node-RED (http://127.0.0.1:1880/rfid-scan) → Port 8000 (/api/event)';
+    try{
+      const r=await fetch('http://127.0.0.1:1880/rfid-scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const data=await r.json();
+      usedNodeRed=true;
+      resCode=data.status||r.status;
+      resText=data.result||JSON.stringify(data);
+      if(data.forwarded){forwarded=data.forwarded;$('json-out').textContent=JSON.stringify(forwarded,null,2);}
+    }catch{nodeRedAlive=false;await checkNodeRed();}
+  }
+  if(!usedNodeRed){
+    setNode(2,'wait','Bypassed (Node-RED offline)');
+    $('route-desc').textContent='Route: RFID Sensor → Direct POST http://localhost:8000/api/event (start Node-RED on :1880 for hop 2)';
+    const r=await fetch('/api/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await r.json();
+    resCode=r.status;
+    resText=data.result;
+  }else{
+    setNode(2,'ok','Forwarded JSON to :8000');
+  }
+
+  // Step 3 & 4: Receiver verdict & exit animation
+  setNode(3,'lit',`HTTP ${resCode} received`);
+  await sleep(180);
+  const isHold=resText.includes('Firewall hold'),isErr=resCode>=400;
+  const cls=isErr?'bad':(isHold?'wait':'ok');
+  $('led').className='led '+cls;
+  $('waves').classList.remove('on');
+  $('crate').style.left='calc(100% + 20px)';
+  setNode(3,cls,`HTTP ${resCode} processed`);
+  setNode(4,cls,resText);
+
+  const item=document.createElement('div');
+  item.className='log-item';
+  const bCls=isErr?'b-bad':(isHold?'b-wait':'b-ok');
+  const hop=usedNodeRed?'via Node-RED :1880':'direct :8000';
+  const badge=document.createElement('span');
+  badge.className='badge '+bCls;
+  badge.textContent=`${resCode} · ${hop}`;
+  const bold=document.createElement('strong');
+  bold.textContent=payload.parcel_id;
+  item.append(badge,bold,` (${payload.zone} ${payload.service}) — ${resText}`);
+  $('feed').prepend(item);
+  await refreshDbStats();
+}
+
+$('f-service').onchange=()=>{
+  const [,r]=TARIFF[$('f-service').value]||['unit',0];
+  $('f-rate').value=r;
+  $('f-qty').value=$('f-service').value==='gate_pass'?1:25;
+};
+
+$('send-custom').onclick=()=>transmitScan({
+  parcel_id:$('f-parcel').value.trim()||'P9042',
+  zone:$('f-zone').value,
+  service:$('f-service').value,
+  quantity:$('f-qty').value,
+  device_id:$('f-device').value.trim(),
+  asset_id:$('f-asset').value.trim(),
+  rate_inr:$('f-rate').value
+});
+
+$('sc-gate').onclick=()=>{
+  const pid='P9'+String(Date.now()).slice(-3);
+  $('f-parcel').value=pid;
+  transmitScan({parcel_id:pid,zone:'Z1',service:'gate_pass',quantity:1,device_id:'D096',asset_id:'A901'});
+};
+$('sc-cargo').onclick=()=>{
+  const pid=$('f-parcel').value.trim()||'P9042';
+  transmitScan({parcel_id:pid,zone:'Z2',service:'cargo_transfer',quantity:38,device_id:'D087',asset_id:'A902'});
+};
+$('sc-ghost').onclick=()=>{
+  const pid='P9G'+String(Date.now()).slice(-2);
+  transmitScan({parcel_id:pid,zone:'Z4',service:'cargo_transfer',quantity:44,device_id:'D122',asset_id:'A904'});
+};
+$('sc-travel').onclick=async()=>{
+  const pid='P9T'+String(Date.now()).slice(-2);
+  const t0=new Date(Date.now()-120000).toISOString();
+  await transmitScan({parcel_id:pid,zone:'Z1',service:'gate_pass',quantity:1,device_id:'D077',asset_id:'A905',timestamp:t0});
+  await sleep(450);
+  await transmitScan({parcel_id:pid,zone:'Z6',service:'reefer_power',quantity:30,device_id:'D110',asset_id:'A906'});
+};
+$('sc-asset').onclick=async()=>{
+  const t0=new Date(Date.now()-180000).toISOString(),s=String(Date.now()).slice(-2);
+  await transmitScan({parcel_id:'P9A'+s,zone:'Z1',service:'gate_pass',quantity:1,device_id:'D019',asset_id:'A999',timestamp:t0});
+  await sleep(350);
+  await transmitScan({parcel_id:'P9B'+s,zone:'Z5',service:'cargo_transfer',quantity:260,device_id:'D108',asset_id:'A999'});
+};
+$('sc-dup').onclick=()=>{
+  if(!lastSent){alert('Run any RFID scan first.');return;}
+  transmitScan({...lastSent});
+};
+$('sc-tamper').onclick=()=>{
+  if(!lastSent){alert('Run any RFID scan first.');return;}
+  transmitScan({...lastSent,rate_inr:999});
+};
+
+$('auto-btn').onclick=()=>{
+  if(autoTimer){
+    clearInterval(autoTimer);autoTimer=null;
+    $('auto-btn').classList.remove('active');
+    $('auto-btn').textContent='▶ Auto-Stream Conveyor';
+    return;
+  }
+  $('auto-btn').classList.add('active');
+  $('auto-btn').textContent='■ Stop Conveyor Stream';
+  let step=0;
+  const runNext=()=>{
+    const mod=step++%4;
+    if(mod===0)$('sc-gate').click();
+    else if(mod===1)$('sc-cargo').click();
+    else if(mod===2)$('sc-ghost').click();
+    else $('sc-dup').click();
+  };
+  runNext();
+  autoTimer=setInterval(runNext,3500);
+};
+
+let esp1Cnt=1,esp2Cnt=1;
+const activeHwParcel=()=>'P-'+($('hw-cargo-uid').value.trim()||'A4F91C02');
+
+$('hw-weight').oninput=()=>$('hw-weight-val').textContent=$('hw-weight').value+' kg';
+$('hw-volt').oninput=()=>$('hw-volt-val').textContent=$('hw-volt').value+' V';
+$('hw-mq2').oninput=()=>$('hw-mq2-val').textContent=$('hw-mq2').value+' ADC';
+$('hw-mq135').oninput=()=>$('hw-mq135-val').textContent=$('hw-mq135').value+' ADC';
+
+async function emitEsp1(service,qty,hwUnit,hwStatus,parcel){
+  const rawSerial={
+    event_id:'ESP1-'+(esp1Cnt++),
+    timestamp_ms:Math.round(performance.now()),
+    parcel_id:parcel,
+    device_id:'ESP1-PORT-CONTROLLER',
+    service,
+    quantity:Number(qty),
+    unit:hwUnit,
+    status:hwStatus,
+    approval:'pending',
+    source_type:'LIVE',
+    rate_inr:0
+  };
+  $('hw-serial').textContent=JSON.stringify(rawSerial,null,2);
+  await transmitScan({
+    event_id:rawSerial.event_id+'-'+String(Date.now()).slice(-4),
+    parcel_id:parcel,
+    zone:$('hw-zone').value,
+    device_id:'ESP1-PORT-CONTROLLER',
+    asset_id:service==='reefer_power'?'REEFER-01':'HX711-GATE1',
+    service,
+    quantity:qty
+  });
+}
+
+$('hw-btn-cargo').onclick=async()=>{
+  $('servo-ang').textContent='90° (OPEN)';
+  await emitEsp1('gate_pass',1,'pass','detected',activeHwParcel());
+  setTimeout(()=>{$('servo-ang').textContent='0°';},1500);
+};
+$('hw-btn-worker').onclick=()=>emitEsp1('yard_cleaning',1,'worker_checkin','worker_identified','UNASSIGNED');
+$('hw-btn-weight').onclick=()=>emitEsp1('cargo_transfer',$('hw-weight').value,'kg','weight_updated',activeHwParcel());
+$('hw-btn-volt').onclick=()=>emitEsp1('reefer_power',$('hw-volt').value,'volt','voltage_measured',activeHwParcel());
+
+async function emitEsp2(emergency){
+  const mq2=Number($('hw-mq2').value),mq135=Number($('hw-mq135').value);
+  const gasAlert=mq2>2000||mq135>2000;
+  const alert=gasAlert||emergency;
+  const rawSerial={
+    event_id:'ESP2-'+(esp2Cnt++),
+    timestamp_ms:Math.round(performance.now()),
+    device_id:'ESP2-SAFETY-CONTROLLER',
+    service:alert?'safety_alert':'safety_monitoring',
+    mq2_adc:mq2,
+    mq135_adc:mq135,
+    temperature_c:Number($('hw-temp').value||28.5),
+    humidity_pct:62,
+    emergency_button:emergency,
+    gas_alert:gasAlert,
+    status:alert?'alert':'normal',
+    approval:'pending',
+    source_type:'LIVE',
+    rate_inr:0
+  };
+  $('hw-serial').textContent=JSON.stringify(rawSerial,null,2);
+  $('uart-dot').className='dot '+(alert?'bad':'ok');
+  $('uart-txt').textContent=alert?'UART2 ALERT → ESP1 → Serial':'UART2 115200 (GPIO16/17)';
+  await transmitScan({
+    event_id:rawSerial.event_id+'-'+String(Date.now()).slice(-4),
+    parcel_id:activeHwParcel(),
+    zone:$('hw-zone').value,
+    device_id:'ESP2-SAFETY-CONTROLLER',
+    asset_id:'ESP2-SAFETY-NODE',
+    service:'safety_alert',
+    quantity:1,
+    rate_inr:0
+  });
+}
+
+$('hw-btn-safety').onclick=()=>emitEsp2(false);
+$('hw-btn-estop').onclick=()=>emitEsp2(true);
+
+checkNodeRed();
+setInterval(checkNodeRed,5000);
+refreshDbStats();
+</script>
+</body>
+</html>
