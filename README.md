@@ -16,7 +16,7 @@ Standard parcel tracking systems log scans passively (`Scan -> Timestamp -> Loca
 ## Project Structure
 
 - `server.py` — HTTP API, MQTT subscriber, SQLite persistence (`database/portguard.db`), billing rules, and cross-event firewall engine.
-- `app/app.html` — Operations dashboard with leakage KPIs, Live Multi-Port Firewall Simulator, supervisor override queue, zone breakdown, and parcel timeline.
+- `app/app.html` — Operations dashboard with leakage KPIs, supervisor override queue, zone breakdown, and parcel timeline.
 - `app/sim.html` — Interactive RFID sensor conveyor & Node-RED live pipeline simulator (`/sim`).
 - `node-red/flows.json` — Node-RED flows (`Portguard` + `RFID Gate Sender` tab forwarding scans to `http://127.0.0.1:8000/api/event` and MQTT `port/events`).
 - `start_demo.sh` — Launches both Portguard (`:8000`) and Node-RED (`:1880`) together.
