@@ -1,14 +1,16 @@
 """Portguard: portguard.db is the live state. Run: python server.py  ->  http://localhost:8000"""
 import csv, io, json, math, sqlite3, threading
-from collections import Counter
+from collections import Counter, defaultdict
 from urllib.parse import parse_qs, urlsplit
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
+DB_PATH = HERE / "database" / "portguard.db"
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 COLS = "event_id,parcel_id,timestamp,zone,device_id,asset_id,job_id,service,quantity,unit,rate_inr,status,approval".split(",")
-db = sqlite3.connect(":memory:", check_same_thread=False)
+db = sqlite3.connect(str(DB_PATH), check_same_thread=False)
 db.row_factory = sqlite3.Row
 lock = threading.RLock()
 db.executescript(f"""
@@ -18,6 +20,7 @@ CREATE TABLE IF NOT EXISTS log(n INTEGER PRIMARY KEY, time TEXT, text TEXT);
 """)
 
 TARIFF = {"gate_pass": ("crossing", 40), "cargo_transfer": ("tonne", 85), "reefer_power": ("kWh", 12), "yard_cleaning": ("minute", 5)}
+CROSS_ZONE_MIN_MINUTES = 15.0
 
 def num(x):
     try:
@@ -26,7 +29,78 @@ def num(x):
     except (TypeError, ValueError):
         return 0.0
 
-def state(r):
+def parse_ts(s):
+    try:
+        return datetime.fromisoformat(s) if s else None
+    except ValueError:
+        return None
+
+def analyze_firewall(rows):
+    """Cross-event physical & statistical checks across all parcels, assets, and services."""
+    flags = defaultdict(list)
+    by_parcel = defaultdict(list)
+    by_asset = defaultdict(list)
+    qty_by_service = defaultdict(list)
+
+    for r in rows:
+        svc = r["service"]
+        if svc == "safety_alert":
+            continue
+        ts = parse_ts(r["timestamp"])
+        by_parcel[r["parcel_id"]].append((ts, r))
+        if r["asset_id"]:
+            by_asset[r["asset_id"]].append((ts, r))
+        t = TARIFF.get(svc)
+        q = num(r["quantity"])
+        if t and r["unit"] == t[0] and q > 0 and num(r["rate_inr"]) == t[1]:
+            qty_by_service[svc].append(q)
+
+    # 1. Ghost scan & impossible travel per parcel
+    for parcel_id, evs in by_parcel.items():
+        verified_gates = [ts for ts, r in evs if ts and r["service"] == "gate_pass" and r["status"] == "verified"]
+        first_gate = min(verified_gates) if verified_gates else None
+        for ts, r in evs:
+            if r["service"] != "gate_pass":
+                if first_gate is None:
+                    flags[r["event_id"]].append("Ghost scan: no verified gate_pass")
+                elif ts and ts < first_gate:
+                    flags[r["event_id"]].append("Ghost scan: billed before gate_pass")
+
+        timed = sorted([(ts, r) for ts, r in evs if ts], key=lambda x: (x[0], x[1]["event_id"]))
+        for (t1, r1), (t2, r2) in zip(timed, timed[1:]):
+            if r1["zone"] and r2["zone"] and r1["zone"] != r2["zone"]:
+                mins = (t2 - t1).total_seconds() / 60.0
+                if 0 <= mins < CROSS_ZONE_MIN_MINUTES:
+                    flags[r2["event_id"]].append(f"Impossible travel: {r1['zone']}→{r2['zone']} in {mins:.0f}m")
+
+    # 2. Physical asset conflict (same crane/forklift/reefer in two zones within window)
+    for asset_id, evs in by_asset.items():
+        timed = sorted([(ts, r) for ts, r in evs if ts], key=lambda x: (x[0], x[1]["event_id"]))
+        for (t1, r1), (t2, r2) in zip(timed, timed[1:]):
+            if r1["parcel_id"] != r2["parcel_id"] and r1["zone"] and r2["zone"] and r1["zone"] != r2["zone"]:
+                mins = (t2 - t1).total_seconds() / 60.0
+                if 0 <= mins < CROSS_ZONE_MIN_MINUTES:
+                    flags[r2["event_id"]].append(f"Asset conflict: {asset_id} in {r1['zone']} & {r2['zone']} ({mins:.0f}m)")
+
+    # 3. Statistical quantity outlier vs port baseline
+    stats = {}
+    for svc, qs in qty_by_service.items():
+        if svc != "gate_pass" and len(qs) >= 10:
+            mean = sum(qs) / len(qs)
+            sd = math.sqrt(sum((x - mean) ** 2 for x in qs) / len(qs))
+            stats[svc] = (mean, mean + 2.5 * sd)
+
+    for r in rows:
+        svc = r["service"]
+        q = num(r["quantity"])
+        if svc == "gate_pass" and q > 1:
+            flags[r["event_id"]].append(f"Quantity outlier: {q:g} crossings (expected 1)")
+        elif svc in stats and q > stats[svc][1]:
+            flags[r["event_id"]].append(f"Quantity outlier: {q:g} {r['unit']} (avg {stats[svc][0]:.0f})")
+
+    return flags
+
+def state(r, fw_flags=None):
     """The one place billing rules live: (colour class, label)."""
     if r["service"] == "safety_alert":
         if r["approval"] == "approved": return "ok", "Safety incident approved, never charged"
@@ -40,19 +114,90 @@ def state(r):
     if num(r["rate_inr"]) != t[1]: return "bad", "Held: rate does not match tariff"
     if r["status"] != "verified": return "bad", "Not billed: verification failed" if r["status"] == "failed" else "Not billed: not yet verified"
     if r["decision"] == "hold": return "wait", "Held by supervisor"
+    if fw_flags and r["decision"] != "approve":
+        return "wait", "Firewall hold: " + "; ".join(fw_flags)
     if r["approval"] != "approved": return "wait", "Awaiting approval"
     return "ok", "Approved for billing"
+
+def build_summary_and_zones(rows, fw_flags):
+    """Aggregate leakage prevention, firewall breakdown, and per-zone operations totals."""
+    fw_counts = Counter()
+    totals = {
+        "total_events": len(rows),
+        "approved_inr": 0.0,
+        "live_approved_inr": 0.0,
+        "awaiting_inr": 0.0,
+        "firewall_held_inr": 0.0,
+        "hard_blocked_inr": 0.0,
+        "firewall_flagged_events": 0,
+        "safety_incidents": 0,
+    }
+    zones = {}
+    zone_why = {}
+
+    for r in rows:
+        eid = r["event_id"]
+        rf = fw_flags.get(eid, [])
+        if rf:
+            totals["firewall_flagged_events"] += 1
+            for f in rf:
+                fw_counts[f.split(":")[0]] += 1
+
+        cls, label = state(r, rf)
+        val = 0.0 if r["service"] == "safety_alert" else round(num(r["quantity"]) * num(r["rate_inr"]), 2)
+        z = r["zone"] or "Unknown"
+        zd = zones.setdefault(z, {
+            "zone": z, "events": 0, "approved_inr": 0.0, "live_inr": 0.0,
+            "held_inr": 0.0, "firewall_alerts": 0, "safety_incidents": 0
+        })
+        zd["events"] += 1
+        if rf:
+            zd["firewall_alerts"] += 1
+
+        if r["service"] == "safety_alert":
+            totals["safety_incidents"] += 1
+            zd["safety_incidents"] += 1
+        elif cls == "ok":
+            totals["approved_inr"] += val
+            zd["approved_inr"] += val
+            if eid.startswith("LIVE-"):
+                totals["live_approved_inr"] += val
+                zd["live_inr"] += val
+        elif label.startswith("Firewall hold:"):
+            totals["firewall_held_inr"] += val
+            zd["held_inr"] += val
+            zone_why.setdefault(z, Counter())[label] += 1
+        elif cls == "wait":
+            totals["awaiting_inr"] += val
+            zd["held_inr"] += val
+            zone_why.setdefault(z, Counter())[label] += 1
+        else:
+            totals["hard_blocked_inr"] += val
+            zd["held_inr"] += val
+            zone_why.setdefault(z, Counter())[label] += 1
+
+    totals["prevented_leakage_inr"] = round(totals["firewall_held_inr"] + totals["hard_blocked_inr"], 2)
+    totals["firewall_breakdown"] = dict(fw_counts)
+    zone_list = []
+    for z in sorted(zones):
+        zd = zones[z]
+        top = zone_why.get(z, Counter()).most_common(2)
+        zd["exceptions"] = "; ".join(f"{k} x{n}" for k, n in top)
+        zone_list.append(zd)
+    return totals, zone_list
 
 def report():
     """One line per product, built from the live database."""
     out, why = {}, {}
     with lock:
         rows = db.execute("SELECT * FROM events ORDER BY parcel_id").fetchall()
+    fw_flags = analyze_firewall(rows)
     for r in rows:
         p = r["parcel_id"]
         line = out.setdefault(p, {"parcel_id": p, **{s + "_inr": 0 for s in TARIFF}, "historical_net_inr": 0,
-                                  "live_net_inr": 0, "net_price_inr": 0, "awaiting_approval_inr": 0, "safety_incidents": 0})
-        cls, label = state(r)
+                                  "live_net_inr": 0, "net_price_inr": 0, "awaiting_approval_inr": 0,
+                                  "firewall_held_inr": 0, "safety_incidents": 0})
+        cls, label = state(r, fw_flags.get(r["event_id"]))
         value = round(num(r["quantity"]) * num(r["rate_inr"]), 2)
         if r["service"] == "safety_alert":
             line["safety_incidents"] += 1
@@ -61,7 +206,9 @@ def report():
             line["live_net_inr" if r["event_id"].startswith("LIVE-") else "historical_net_inr"] += value
             line["net_price_inr"] += value
         else:
-            if label == "Awaiting approval":
+            if label.startswith("Firewall hold:"):
+                line["firewall_held_inr"] += value
+            elif label == "Awaiting approval":
                 line["awaiting_approval_inr"] += value
             why.setdefault(p, Counter())[label] += 1
     for p, line in out.items():
@@ -71,10 +218,12 @@ def report():
 def records(parcel):
     """Every line of one product, ending with its net price."""
     with lock:
-        rows = db.execute("SELECT * FROM events WHERE parcel_id=? ORDER BY timestamp", (parcel,)).fetchall()
+        all_rows = db.execute("SELECT * FROM events ORDER BY timestamp").fetchall()
+    fw_flags = analyze_firewall(all_rows)
+    rows = [r for r in all_rows if r["parcel_id"] == parcel]
     out = []
     for r in rows:
-        cls, label = state(r)
+        cls, label = state(r, fw_flags.get(r["event_id"]))
         out.append({**{c: r[c] for c in COLS}, "billing_state": label,
                     "net_amount_inr": round(num(r["quantity"]) * num(r["rate_inr"]), 2)
                     if cls == "ok" and r["service"] != "safety_alert" else 0})
@@ -142,15 +291,33 @@ def import_csv(text):
 
 def decide(m):
     eid, choice = m.get("event_id"), m.get("decision")
-    r = db.execute("SELECT * FROM events WHERE event_id=?", (eid,)).fetchone()
-    if not r or choice not in ("approve", "hold") or state(r)[0] not in ("ok", "wait"):
+    all_rows = db.execute("SELECT * FROM events").fetchall()
+    fw_flags = analyze_firewall(all_rows)
+    r = next((row for row in all_rows if row["event_id"] == eid), None)
+    if not r or choice not in ("approve", "hold") or state(r, fw_flags.get(eid))[0] not in ("ok", "wait"):
         return 400, "That record cannot be approved or held"
     if choice == "approve":
         db.execute("UPDATE events SET approval='approved', decision='approve' WHERE event_id=?", (eid,))
     else:
         db.execute("UPDATE events SET decision='hold' WHERE event_id=?", (eid,))
-    note(f"{eid}: supervisor chose {choice}")
-    return 200, f"{eid}: {choice} saved"
+    override = " (firewall override)" if choice == "approve" and fw_flags.get(eid) else ""
+    note(f"{eid}: supervisor chose {choice}{override}")
+    return 200, f"{eid}: {choice} saved{override}"
+
+def ingest_with_firewall(m, live):
+    """Ingest one live event and annotate response with any triggered firewall flags."""
+    code, text = ingest(m, live)
+    if code in (200, 201):
+        eid = str(m.get("event_id") or "").removeprefix("LIVE-")
+        all_rows = db.execute("SELECT * FROM events").fetchall()
+        fw_flags = analyze_firewall(all_rows)
+        target_eid = ("LIVE-" + eid) if any(r["event_id"] == "LIVE-" + eid for r in all_rows) else eid
+        rf = fw_flags.get(target_eid, [])
+        if rf and code == 201:
+            text = f"{text} — Firewall hold: {'; '.join(rf)}"
+        elif rf and ": repeated message ignored" not in text and ": no change" not in text:
+            text = f"{text} — Firewall hold: {'; '.join(rf)}"
+    return code, text
 
 class Handler(BaseHTTPRequestHandler):
     def send(self, code, body, kind="application/json", filename=None):
@@ -177,9 +344,13 @@ class Handler(BaseHTTPRequestHandler):
                              f"portguard_{safe_name or 'datasheet'}.csv")
         if self.path == "/api/rows":
             with lock:
-                rows = [dict(r, state=state(r)) for r in db.execute("SELECT * FROM events")]
-                log = [dict(r) for r in db.execute("SELECT time,text FROM log ORDER BY n DESC LIMIT 8")]
-            return self.send(200, {"rows": rows, "log": log})
+                raw_rows = db.execute("SELECT * FROM events").fetchall()
+                fw_flags = analyze_firewall(raw_rows)
+                rows = [dict(r, state=state(r, fw_flags.get(r["event_id"])),
+                             firewall_flags=fw_flags.get(r["event_id"], [])) for r in raw_rows]
+                summary, zones = build_summary_and_zones(raw_rows, fw_flags)
+                log = [dict(r) for r in db.execute("SELECT time,text FROM log ORDER BY n DESC LIMIT 10")]
+            return self.send(200, {"rows": rows, "summary": summary, "zones": zones, "log": log})
         self.send(404, {"result": "not found"})
 
     def do_POST(self):
@@ -193,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/decision":
                         code, text = decide(m)
                     else:
-                        code, text = ingest(m, True)
+                        code, text = ingest_with_firewall(m, True)
                         note(text)
             else:
                 code, text = 404, "not found"
@@ -207,7 +378,7 @@ def mqtt_listen():
         def on_message(client, userdata, msg):
             try:
                 with lock, db:
-                    note(ingest(json.loads(msg.payload), True)[1])
+                    note(ingest_with_firewall(json.loads(msg.payload), True)[1])
             except ValueError:
                 pass
         subscribe.callback(on_message, "port/events", hostname="localhost", qos=1)

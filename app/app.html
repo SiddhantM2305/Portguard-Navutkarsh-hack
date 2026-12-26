@@ -3,52 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Portguard operations</title>
+<title>Portguard — Physical-Financial Port Firewall</title>
 <style>
-:root{--bg:#f3f6f7;--card:#fff;--ink:#0f2737;--mute:#5d727f;--line:#dde6ea;--ok:#0f6e58;--wait:#96560a;--bad:#b3261e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0b161f;--card:#12222e;--ink:#e4edf1;--mute:#93a9b5;--line:#233946;--ok:#5fc9a9;--wait:#f0ae55;--bad:#ff8a80;color-scheme:dark}}
+:root{--bg:#f3f6f7;--card:#fff;--ink:#0f2737;--mute:#5d727f;--line:#dde6ea;--ok:#0f6e58;--wait:#96560a;--bad:#b3261e;--warn-bg:#fef6ea;--bad-bg:#fdeeed;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b161f;--card:#12222e;--ink:#e4edf1;--mute:#93a9b5;--line:#233946;--ok:#5fc9a9;--wait:#f0ae55;--bad:#ff8a80;--warn-bg:#2a2010;--bad-bg:#2c1416;color-scheme:dark}}
+*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
-main{max-width:760px;margin:auto;padding:24px 16px 48px}
-header,.head,.job,.find{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+main{max-width:880px;margin:auto;padding:24px 16px 56px}
+header,.head,.job,.find,.tabs,.sim-btns{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 header,.head{justify-content:space-between}
 h1{font-size:1.25rem;margin:0}h2{font-size:1rem;margin:0}
 p{margin:2px 0;color:var(--mute);font-size:.87rem}
 button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
 button{cursor:pointer}[hidden]{display:none}
 .approve{background:var(--ok);border-color:var(--ok);color:var(--card)}
+.tab{background:transparent;font-size:.87rem;padding:4px 10px}.tab.active{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .link{border:0;padding:0;background:none;text-decoration:underline}
-#note:not(:empty){border-left:3px solid var(--wait);padding:4px 10px;margin-top:12px}
-.head{margin:28px 0 8px}#due{font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums}
+#note:not(:empty){border-left:3px solid var(--wait);background:var(--card);padding:6px 12px;margin-top:12px;border-radius:0 6px 6px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .label{font-size:.78rem;text-transform:uppercase;letter-spacing:.03em;color:var(--mute)}
+.kpi .val{font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi.bad .val{color:var(--bad)}.kpi.ok .val{color:var(--ok)}.kpi.wait .val{color:var(--wait)}
+.sim{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:14px}
+.sim-btns{margin-top:8px}.sim-btns button{font-size:.83rem;padding:5px 10px}
+.badge{display:inline-block;font-size:.75rem;padding:2px 7px;border-radius:99px;font-weight:600;margin:3px 6px 0 0;background:var(--warn-bg);color:var(--wait)}
+.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.head{margin:24px 0 8px}#due{font-size:1.35rem;font-weight:600;font-variant-numeric:tabular-nums}
 #queue{background:var(--card);border:1px solid var(--line);border-radius:10px}
 .job{padding:10px 14px}.job+.job{border-top:1px solid var(--line)}
-.info{flex:1 1 220px}#queue>.info{padding:14px}.money{text-align:right;min-width:110px}
+.info{flex:1 1 240px}#queue>.info{padding:14px}.money{text-align:right;min-width:110px}
 #more{margin-top:8px}
 .find>*{flex:1 1 200px;min-width:0}
 ol{list-style:none;margin:12px 0;padding:0}
 li{border-left:3px solid var(--mute);padding:4px 0 4px 14px;margin-bottom:14px}
 li.ok{border-color:var(--ok)}li.wait{border-color:var(--wait)}li.bad,li.safety{border-color:var(--bad)}
 li.ok .state{color:var(--ok)}li.wait .state{color:var(--wait)}li.bad .state,li.safety .state{color:var(--bad)}
-li.hit{background:var(--card)}li button{margin:4px 8px 0 0}
+li.hit{background:var(--card);border-radius:0 8px 8px 0;padding-right:10px}li button{margin:4px 8px 0 0}
 details{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--mute)}
 a{color:inherit}
-#sheet{max-height:420px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:12px}
-table{width:100%;border-collapse:collapse;font-size:.87rem;font-variant-numeric:tabular-nums}
+.sheet-wrap{max-height:420px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums}
 th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:var(--card)}
-th:first-child,td:first-child{text-align:left}
+th:first-child,td:first-child,th.left,td.left{text-align:left}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Portguard</h1><span><button id="view">View datasheet</button> <a href="api/report.csv">Download CSV</a> <button id="add">Add CSV file</button></span><input type="file" id="file" accept=".csv" hidden></header>
+<header>
+  <div><h1>Portguard</h1><p>Ghost-Scan, Impossible-Travel &amp; Tariff Firewall across multi-port telemetry</p></div>
+  <span><button id="view">View datasheet</button> <a href="api/report.csv">Download CSV</a> <button id="add">Add CSV file</button></span>
+  <input type="file" id="file" accept=".csv" hidden>
+</header>
 <p id="note" role="status"></p>
+
+<section class="kpis" aria-label="Firewall summary">
+  <div class="kpi ok"><div class="label">Approved Billing</div><div class="val" id="k-ok">₹0</div><p id="k-ok-sub"></p></div>
+  <div class="kpi bad"><div class="label">Prevented Leakage</div><div class="val" id="k-leak">₹0</div><p id="k-leak-sub"></p></div>
+  <div class="kpi wait"><div class="label">Firewall Anomalies</div><div class="val" id="k-fw">0</div><p id="k-fw-sub"></p></div>
+  <div class="kpi"><div class="label">Safety Quarantined</div><div class="val" id="k-safe">0</div><p>Always ₹0 billed</p></div>
+</section>
+
+<section class="sim">
+  <strong>Live Multi-Port Firewall Simulator</strong> <span style="font-size:.83rem;color:var(--mute)">(posts real events to <code>/api/event</code>)</span>
+  <div class="sim-btns">
+    <button id="sim-clean">+ Valid LIVE Gate + Cargo</button>
+    <button id="sim-ghost">+ Ghost Scan (No Gate Pass)</button>
+    <button id="sim-travel">+ Impossible Travel (Z1→Z6, 3m)</button>
+    <button id="sim-asset">+ Asset Conflict &amp; Qty Spike</button>
+    <button id="sim-replay">↻ Replay Last Event</button>
+    <button id="sim-conflict">⚡ Tamper Rate (409)</button>
+  </div>
+</section>
+
 <div id="sheet" hidden></div>
-<div class="head"><h2>Jobs awaiting approval: <span id="count">0</span></h2><span id="due"></span></div>
+
+<div class="head">
+  <div class="tabs">
+    <button class="tab active" id="tab-fw">Firewall Holds (<span id="count-fw">0</span>)</button>
+    <button class="tab" id="tab-wait">Awaiting Approval (<span id="count-wait">0</span>)</button>
+  </div>
+  <span id="due"></span>
+</div>
 <div id="queue"></div>
 <button id="more" hidden></button>
+
 <div class="head" id="track"><h2>Track a product</h2></div>
 <div class="find">
-<select id="product" aria-label="Product" autocomplete="off"></select>
-<input id="find" placeholder="Or search event, job or parcel ID" aria-label="Find a record">
+  <select id="product" aria-label="Product" autocomplete="off"></select>
+  <input id="find" placeholder="Or search event, job or parcel ID" aria-label="Find a record">
 </div>
 <p id="total"></p>
 <p><a id="one" hidden>Download this product’s datasheet</a></p>
@@ -56,22 +99,25 @@ th:first-child,td:first-child{text-align:left}
 <details><summary>Totals and recent activity</summary><p id="sum"></p><div id="log"></div></details>
 </main>
 <script>
-const TARIFF={gate_pass:['crossing',40],cargo_transfer:['tonne',85],reefer_power:['kWh',12],yard_cleaning:['minute',5]};
 const NAME={gate_pass:'Gate pass',cargo_transfer:'Cargo transfer',reefer_power:'Reefer power',yard_cleaning:'Yard cleaning',safety_alert:'Safety alert'};
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
-const inr=n=>'₹'+n.toLocaleString('en-IN');
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
 const amount=r=>r.service==='safety_alert'?0:r.quantity*r.rate_inr;
 const when=r=>new Date(r.timestamp).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
-let rows=[],last="",hit="",all=false;
-const check=r=>r.state; // billing rules are applied by the server
-const pending=()=>rows.filter(r=>check(r)[1]==='Awaiting approval');
+
+let rows=[],summary={},zones=[],last="",hit="",all=false,mode='fw',lastPayload=null;
+const check=r=>r.state;
+const fwPending=()=>rows.filter(r=>check(r)[1].startsWith('Firewall hold:'));
+const waitPending=()=>rows.filter(r=>check(r)[1]==='Awaiting approval');
+const activeList=()=>mode==='fw'?fwPending():waitPending();
 const sum=list=>list.reduce((s,r)=>s+amount(r),0);
 
 async function post(url,body){
   try{
     const res=await fetch(url,{method:'POST',body});
-    $('note').textContent=(await res.json()).result;
+    const j=await res.json();
+    $('note').textContent=`${res.status}: ${j.result}`;
   }catch{$('note').textContent='Not saved: the server is not reachable.'}
   await load();
 }
@@ -82,20 +128,36 @@ const decide=async(r,decision)=>{
 };
 function button(text,r,decision,cls){const b=el('button',text,cls);b.onclick=()=>decide(r,decision);return b}
 
+function drawKpis(){
+  $('k-ok').textContent=inr(summary.approved_inr||0);
+  $('k-ok-sub').textContent=`Live: ${inr(summary.live_approved_inr||0)}`;
+  $('k-leak').textContent=inr(summary.prevented_leakage_inr||0);
+  $('k-leak-sub').textContent=`Firewall ${inr(summary.firewall_held_inr||0)} · Rules ${inr(summary.hard_blocked_inr||0)}`;
+  $('k-fw').textContent=summary.firewall_flagged_events||0;
+  const bd=summary.firewall_breakdown||{};
+  $('k-fw-sub').textContent=Object.entries(bd).map(([k,v])=>`${k}: ${v}`).join(' · ')||'No anomalies';
+  $('k-safe').textContent=summary.safety_incidents||0;
+}
+
 function draw(){
-  const list=pending();
-  $('count').textContent=list.length;
+  drawKpis();
+  const fwList=fwPending(),waitList=waitPending();
+  $('count-fw').textContent=fwList.length;
+  $('count-wait').textContent=waitList.length;
+  const list=activeList();
   $('due').textContent=inr(sum(list));
   $('queue').replaceChildren(...list.slice(0,all?list.length:8).map(r=>{
     const row=el('div','','job'),info=el('div','','info'),money=el('div','','money'),meta=el('p');
     const open=el('button',r.parcel_id,'link');
     open.onclick=()=>{$('product').value=r.parcel_id;hit=r.event_id;drawLine();$('track').scrollIntoView()};
-    meta.append(open,el('span',`, zone ${r.zone}, job ${r.job_id}`));
-    info.append(el('strong',NAME[r.service]),meta);
+    meta.append(open,el('span',`, zone ${r.zone}, asset ${r.asset_id}, job ${r.job_id}`));
+    info.append(el('strong',NAME[r.service]||r.service),meta);
+    (r.firewall_flags||[]).forEach(f=>info.append(el('span',f,'badge bad')));
     money.append(el('strong',inr(amount(r))),el('p',`${r.quantity} ${r.unit} × ${inr(+r.rate_inr)}`));
-    row.append(info,money,button('Approve',r,'approve','approve'),button('Hold',r,'hold'));return row;
+    row.append(info,money,button(mode==='fw'?'Override':'Approve',r,'approve','approve'),button('Hold',r,'hold'));
+    return row;
   }));
-  if(!list.length)$('queue').append(el('p','No jobs are waiting.','info'));
+  if(!list.length)$('queue').append(el('p','No records in this queue.','info'));
   $('more').hidden=list.length<=8;
   $('more').textContent=all?'Show fewer':`Show all ${list.length} jobs`;
   const ok=rows.filter(r=>check(r)[0]==='ok'),isLive=r=>r.event_id.startsWith('LIVE-');
@@ -107,38 +169,52 @@ async function drawSheet(){
   if($('sheet').hidden)return;
   let data;
   try{data=await (await fetch('api/report')).json()}catch{$('note').textContent='Could not load the datasheet.';return}
-  const table=el('table'),head=el('tr');
-  head.append(...['Product','Historical','Live','Net price','Awaiting'].map(t=>el('th',t)));
+
+  const zWrap=el('div','','sheet-wrap'),zTbl=el('table'),zHead=el('tr');
+  zHead.append(...['Zone','Events','Approved','Live','Held / Blocked','FW Alerts','Safety','Top Exceptions'].map((t,i)=>el('th',t,i===7?'left':'')));
+  zTbl.append(zHead,...zones.map(z=>{
+    const tr=el('tr');
+    tr.append(el('td',z.zone),el('td',String(z.events)),el('td',inr(z.approved_inr)),el('td',inr(z.live_inr)),
+      el('td',inr(z.held_inr)),el('td',String(z.firewall_alerts)),el('td',String(z.safety_incidents)),el('td',z.exceptions||'—','left'));
+    return tr;
+  }));
+  zWrap.append(zTbl);
+
+  const pWrap=el('div','','sheet-wrap'),table=el('table'),head=el('tr');
+  head.append(...['Product','Historical','Live','Net price','Awaiting','FW Held'].map(t=>el('th',t)));
   table.append(head,...data.map(x=>{
     const tr=el('tr'),td=el('td'),open=el('button',x.parcel_id,'link');
     open.onclick=()=>{$('product').value=x.parcel_id;hit='';drawLine();$('track').scrollIntoView()};
     td.append(open);
-    tr.append(td,...['historical_net_inr','live_net_inr','net_price_inr','awaiting_approval_inr'].map(k=>el('td',inr(x[k]))));
+    tr.append(td,...['historical_net_inr','live_net_inr','net_price_inr','awaiting_approval_inr','firewall_held_inr'].map(k=>el('td',inr(x[k]))));
     return tr;
   }));
-  $('sheet').replaceChildren(table);
+  pWrap.append(table);
+  $('sheet').replaceChildren(zWrap,pWrap);
 }
 
 function drawLine(){
   const id=$('product').value;
   $('one').hidden=!id;$('one').href='api/report.csv?parcel='+encodeURIComponent(id);
-  const list=rows.filter(r=>r.parcel_id===$('product').value).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
+  const list=rows.filter(r=>r.parcel_id===id).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
   let total=0;
   $('line').replaceChildren(...list.map(r=>{
     const [cls,label]=check(r),li=el('li','',cls);
     if(r.event_id===hit)li.classList.add('hit');
     if(cls==='ok')total+=amount(r);
-    li.append(el('strong',NAME[r.service]||r.service),el('div',label,'state'),
+    li.append(el('strong',NAME[r.service]||r.service),el('div',label,'state'));
+    (r.firewall_flags||[]).forEach(f=>li.append(el('span',f,'badge bad')));
+    li.append(
       el('p',`${when(r)}, zone ${r.zone}, asset ${r.asset_id}, job ${r.job_id}`),
       el('p',`Event ${r.event_id}, device ${r.device_id||'missing'}. Verification: ${r.status}. Approval: ${r.approval}.`),
       el('p',`${r.quantity} ${r.unit} × ${inr(+r.rate_inr)} = ${inr(amount(r))}`));
     if(r.service!=='safety_alert'&&r.status==='verified'){
-      if(cls==='wait')li.append(button('Approve',r,'approve','approve'));
-      if(cls==='ok'||label==='Awaiting approval')li.append(button('Hold',r,'hold'));
+      if(cls==='wait')li.append(button(label.startsWith('Firewall hold:')?'Override & Approve':'Approve',r,'approve','approve'));
+      if(cls==='ok'||label==='Awaiting approval'||label.startsWith('Firewall hold:'))li.append(button('Hold',r,'hold'));
     }
     return li;
   }));
-  $('total').textContent=!$('product').value?'':`${list.length} checkpoints. Approved for billing: ${inr(total)}`;
+  $('total').textContent=!id?'':`${list.length} checkpoints. Approved for billing: ${inr(total)}`;
 }
 
 async function load(){
@@ -151,15 +227,54 @@ async function load(){
   if(text===last)return;
   last=text;
   const data=JSON.parse(text);
-  rows=data.rows;
+  rows=data.rows;summary=data.summary||{};zones=data.zones||[];
   $('log').replaceChildren(...data.log.map(l=>el('p',`${l.time} ${l.text}`)));
   const chosen=$('product').value,ids=[...new Set(rows.map(r=>r.parcel_id))].sort();
-  $('product').replaceChildren(...ids.map(id=>new Option(id,id)),);
+  $('product').replaceChildren(...ids.map(id=>new Option(id,id)));
   $('product').prepend(new Option('Select a product',''));
-  $('product').value='';
-  if(ids.includes(chosen))$('product').value=chosen;
+  $('product').value=ids.includes(chosen)?chosen:'';
   draw();drawSheet();
 }
+
+const uid=()=>String(Date.now()).slice(-6);
+const isoOffset=mins=>new Date(Date.now()+mins*60000).toISOString();
+async function sendSim(payload,selectParcel){
+  lastPayload=payload;
+  await post('api/event',JSON.stringify(payload));
+  if(selectParcel){$('product').value=payload.parcel_id;hit='LIVE-'+payload.event_id;drawLine();}
+}
+
+$('sim-clean').onclick=async()=>{
+  const s=uid(),pid='P9'+s.slice(-3);
+  await sendSim({event_id:'E90'+s,parcel_id:pid,timestamp:isoOffset(-30),zone:'Z1',device_id:'D096',asset_id:'A90'+s.slice(-1),job_id:'J90'+s,service:'gate_pass',quantity:1,unit:'crossing',rate_inr:40,status:'verified',approval:'approved'},false);
+  await sendSim({event_id:'E91'+s,parcel_id:pid,timestamp:isoOffset(-2),zone:'Z2',device_id:'D087',asset_id:'A91'+s.slice(-1),job_id:'J91'+s,service:'cargo_transfer',quantity:42,unit:'tonne',rate_inr:85,status:'verified',approval:'approved'},true);
+};
+$('sim-ghost').onclick=async()=>{
+  const s=uid(),pid='P9'+s.slice(-3);
+  await sendSim({event_id:'E92'+s,parcel_id:pid,timestamp:isoOffset(0),zone:'Z4',device_id:'D122',asset_id:'A92'+s.slice(-1),job_id:'J92'+s,service:'cargo_transfer',quantity:35,unit:'tonne',rate_inr:85,status:'verified',approval:'approved'},true);
+};
+$('sim-travel').onclick=async()=>{
+  const s=uid(),pid='P9'+s.slice(-3);
+  await sendSim({event_id:'E93'+s,parcel_id:pid,timestamp:isoOffset(-3),zone:'Z1',device_id:'D077',asset_id:'A93'+s.slice(-1),job_id:'J93'+s,service:'gate_pass',quantity:1,unit:'crossing',rate_inr:40,status:'verified',approval:'approved'},false);
+  await sendSim({event_id:'E94'+s,parcel_id:pid,timestamp:isoOffset(0),zone:'Z6',device_id:'D110',asset_id:'A94'+s.slice(-1),job_id:'J94'+s,service:'reefer_power',quantity:28,unit:'kWh',rate_inr:12,status:'verified',approval:'approved'},true);
+};
+$('sim-asset').onclick=async()=>{
+  const s=uid(),sharedAsset='A999';
+  await sendSim({event_id:'E95'+s,parcel_id:'P9A'+s.slice(-2),timestamp:isoOffset(-4),zone:'Z1',device_id:'D019',asset_id:sharedAsset,job_id:'J95'+s,service:'gate_pass',quantity:1,unit:'crossing',rate_inr:40,status:'verified',approval:'approved'},false);
+  await sendSim({event_id:'E96'+s,parcel_id:'P9B'+s.slice(-2),timestamp:isoOffset(-20),zone:'Z2',device_id:'D019',asset_id:'A888',job_id:'J96'+s,service:'gate_pass',quantity:1,unit:'crossing',rate_inr:40,status:'verified',approval:'approved'},false);
+  await sendSim({event_id:'E97'+s,parcel_id:'P9B'+s.slice(-2),timestamp:isoOffset(0),zone:'Z5',device_id:'D108',asset_id:sharedAsset,job_id:'J97'+s,service:'cargo_transfer',quantity:260,unit:'tonne',rate_inr:85,status:'verified',approval:'approved'},true);
+};
+$('sim-replay').onclick=async()=>{
+  if(!lastPayload){$('note').textContent='Run any simulation button first, then click Replay.';return}
+  await sendSim(lastPayload,true);
+};
+$('sim-conflict').onclick=async()=>{
+  if(!lastPayload){$('note').textContent='Run any simulation button first, then click Tamper Rate.';return}
+  await sendSim({...lastPayload,rate_inr:999},true);
+};
+
+$('tab-fw').onclick=()=>{mode='fw';all=false;$('tab-fw').classList.add('active');$('tab-wait').classList.remove('active');draw()};
+$('tab-wait').onclick=()=>{mode='wait';all=false;$('tab-wait').classList.add('active');$('tab-fw').classList.remove('active');draw()};
 $('product').onchange=()=>{hit='';drawLine()};
 $('find').oninput=()=>{
   const q=$('find').value.trim().toUpperCase();
