@@ -5,48 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portguard operations</title>
 <style>
-:root{--bg:#eef3f4;--card:#fff;--ink:#102a3c;--mute:#566b78;--line:#c5d3d9;--ok:#14705a;--wait:#a35a00;--bad:#b3261e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0c1a24;--card:#132735;--ink:#e6eff3;--mute:#9bb0bc;--line:#2c4555;--ok:#5fc9a9;--wait:#f0ae55;--bad:#ff8a80;color-scheme:dark}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:760px;margin:auto;padding:20px}
-h1{font-size:1.5rem;margin:0 0 4px}h2{font-size:1.15rem;margin:24px 0 4px}
-p{margin:4px 0;color:var(--mute)}
-select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
-select{width:100%}button{cursor:pointer}
+:root{--bg:#f3f6f7;--card:#fff;--ink:#0f2737;--mute:#5d727f;--line:#dde6ea;--ok:#0f6e58;--wait:#96560a;--bad:#b3261e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b161f;--card:#12222e;--ink:#e4edf1;--mute:#93a9b5;--line:#233946;--ok:#5fc9a9;--wait:#f0ae55;--bad:#ff8a80;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 48px}
+header,.head,.job,.find{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+header,.head{justify-content:space-between}
+h1{font-size:1.25rem;margin:0}h2{font-size:1rem;margin:0}
+p{margin:2px 0;color:var(--mute);font-size:.87rem}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button{cursor:pointer}[hidden]{display:none}
 .approve{background:var(--ok);border-color:var(--ok);color:var(--card)}
-details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:16px 0;padding:12px 16px}
-summary{cursor:pointer;font-weight:600}
-#queue{max-height:360px;overflow:auto}
-.job{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
-.job div{flex:1 1 240px}
 .link{border:0;padding:0;background:none;text-decoration:underline}
-ol{list-style:none;margin:16px 0;padding:0}
-li{position:relative;padding:0 0 22px 34px;--c:var(--mute)}
-li::before{content:"";position:absolute;left:8px;top:8px;bottom:-8px;border-left:3px solid var(--line)}
-li:last-child::before{display:none}
-li::after{content:"";position:absolute;left:1px;top:4px;width:11px;height:11px;border:3px solid var(--c);border-radius:50%;background:var(--bg)}
-li.ok{--c:var(--ok)}li.ok::after{background:var(--c)}li.wait{--c:var(--wait)}li.bad{--c:var(--bad)}
-li.safety{--c:var(--bad)}li.safety::after{border-radius:2px;transform:rotate(45deg)}
-.state{color:var(--c);font-weight:600}
-#note{color:var(--wait)}
-input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;box-sizing:border-box;max-width:100%}
-#find{width:100%}li.hit{outline:2px solid var(--wait);outline-offset:4px}
+#note:not(:empty){border-left:3px solid var(--wait);padding:4px 10px;margin-top:12px}
+.head{margin:28px 0 8px}#due{font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums}
+#queue{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.job{padding:10px 14px}.job+.job{border-top:1px solid var(--line)}
+.info{flex:1 1 220px}#queue>.info{padding:14px}.money{text-align:right;min-width:110px}
+#more{margin-top:8px}
+.find>*{flex:1 1 200px;min-width:0}
+ol{list-style:none;margin:12px 0;padding:0}
+li{border-left:3px solid var(--mute);padding:4px 0 4px 14px;margin-bottom:14px}
+li.ok{border-color:var(--ok)}li.wait{border-color:var(--wait)}li.bad,li.safety{border-color:var(--bad)}
+li.ok .state{color:var(--ok)}li.wait .state{color:var(--wait)}li.bad .state,li.safety .state{color:var(--bad)}
+li.hit{background:var(--card)}li button{margin:4px 8px 0 0}
+details{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--mute)}
+a{color:inherit}
+#sheet{max-height:420px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:.87rem;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:var(--card)}
+th:first-child,td:first-child{text-align:left}
 </style>
 </head>
 <body>
 <main>
-<h1>Portguard operations</h1>
+<header><h1>Portguard</h1><span><button id="view">View datasheet</button> <a href="api/report.csv">Download CSV</a> <button id="add">Add CSV file</button></span><input type="file" id="file" accept=".csv" hidden></header>
 <p id="note" role="status"></p>
-<p id="sum"></p>
-<p><label>Import port CSV <input type="file" id="file" accept=".csv"></label></p>
-<details><summary id="count">Jobs awaiting approval</summary><div id="queue"></div></details>
-<details><summary>Recent activity</summary><div id="log"></div></details>
-<h2>Find a record</h2>
-<input id="find" placeholder="Event, job or parcel ID, e.g. E065343" aria-label="Find a record">
-<h2>Product</h2>
-<select id="product" aria-label="Product"></select>
+<div id="sheet" hidden></div>
+<div class="head"><h2>Jobs awaiting approval: <span id="count">0</span></h2><span id="due"></span></div>
+<div id="queue"></div>
+<button id="more" hidden></button>
+<div class="head" id="track"><h2>Track a product</h2></div>
+<div class="find">
+<select id="product" aria-label="Product" autocomplete="off"></select>
+<input id="find" placeholder="Or search event, job or parcel ID" aria-label="Find a record">
+</div>
 <p id="total"></p>
+<p><a id="one" hidden>Download this product’s datasheet</a></p>
 <ol id="line"></ol>
+<details><summary>Totals and recent activity</summary><p id="sum"></p><div id="log"></div></details>
 </main>
 <script>
 const TARIFF={gate_pass:['crossing',40],cargo_transfer:['tonne',85],reefer_power:['kWh',12],yard_cleaning:['minute',5]};
@@ -54,23 +61,10 @@ const NAME={gate_pass:'Gate pass',cargo_transfer:'Cargo transfer',reefer_power:'
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
 const inr=n=>'₹'+n.toLocaleString('en-IN');
-const amount=r=>r.quantity*r.rate_inr;
+const amount=r=>r.service==='safety_alert'?0:r.quantity*r.rate_inr;
 const when=r=>new Date(r.timestamp).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
-let rows=[],last="",hit="";
-// Returns [colour class, label shown to the manager]
-function check(r){
-  if(r.service==='safety_alert')return ['safety','Safety incident, never charged'];
-  const t=TARIFF[r.service];
-  if(!t)return ['bad','Held: unknown service'];
-  if(!r.device_id)return ['bad','Held: device evidence missing'];
-  if(r.unit!==t[0])return ['bad','Held: wrong unit'];
-  if(!(+r.quantity>0))return ['bad','Held: quantity is zero or invalid'];
-  if(+r.rate_inr!==t[1])return ['bad','Held: rate does not match tariff'];
-  if(r.status!=='verified')return ['bad',r.status==='failed'?'Not billed: verification failed':'Not billed: not yet verified'];
-  if(r.decision==='hold')return ['wait','Held by supervisor'];
-  if(r.approval!=='approved')return ['wait','Awaiting approval'];
-  return ['ok','Approved for billing'];
-}
+let rows=[],last="",hit="",all=false;
+const check=r=>r.state; // billing rules are applied by the server
 const pending=()=>rows.filter(r=>check(r)[1]==='Awaiting approval');
 const sum=list=>list.reduce((s,r)=>s+amount(r),0);
 
@@ -86,21 +80,44 @@ function button(text,r,decision,cls){const b=el('button',text,cls);b.onclick=()=
 
 function draw(){
   const list=pending();
-  $('count').textContent=`Jobs awaiting approval: ${list.length} (${inr(sum(list))})`;
-  $('queue').replaceChildren(...list.map(r=>{
-    const row=el('div','','job'),info=el('div');
+  $('count').textContent=list.length;
+  $('due').textContent=inr(sum(list));
+  $('queue').replaceChildren(...list.slice(0,all?list.length:8).map(r=>{
+    const row=el('div','','job'),info=el('div','','info'),money=el('div','','money'),meta=el('p');
     const open=el('button',r.parcel_id,'link');
-    open.onclick=()=>{$('product').value=r.parcel_id;hit=r.event_id;draw()};
-    info.append(open,el('span',` ${NAME[r.service]}, ${r.zone}`),el('p',`${r.job_id}: ${r.quantity} ${r.unit} × ${inr(+r.rate_inr)} = ${inr(amount(r))}`));
-    row.append(info,button('Approve',r,'approve','approve'),button('Hold',r,'hold'));return row;
+    open.onclick=()=>{$('product').value=r.parcel_id;hit=r.event_id;drawLine();$('track').scrollIntoView()};
+    meta.append(open,el('span',`, zone ${r.zone}, job ${r.job_id}`));
+    info.append(el('strong',NAME[r.service]),meta);
+    money.append(el('strong',inr(amount(r))),el('p',`${r.quantity} ${r.unit} × ${inr(+r.rate_inr)}`));
+    row.append(info,money,button('Approve',r,'approve','approve'),button('Hold',r,'hold'));return row;
   }));
-  if(!list.length)$('queue').append(el('p','No jobs are waiting.'));
+  if(!list.length)$('queue').append(el('p','No jobs are waiting.','info'));
+  $('more').hidden=list.length<=8;
+  $('more').textContent=all?'Show fewer':`Show all ${list.length} jobs`;
   const ok=rows.filter(r=>check(r)[0]==='ok'),isLive=r=>r.event_id.startsWith('LIVE-');
   $('sum').textContent=`${rows.length} records. Historical approved: ${inr(sum(ok.filter(r=>!isLive(r))))}. Live approved: ${inr(sum(ok.filter(isLive)))}.`;
   drawLine();
 }
 
+async function drawSheet(){
+  if($('sheet').hidden)return;
+  let data;
+  try{data=await (await fetch('api/report')).json()}catch{$('note').textContent='Could not load the datasheet.';return}
+  const table=el('table'),head=el('tr');
+  head.append(...['Product','Historical','Live','Net price','Awaiting'].map(t=>el('th',t)));
+  table.append(head,...data.map(x=>{
+    const tr=el('tr'),td=el('td'),open=el('button',x.parcel_id,'link');
+    open.onclick=()=>{$('product').value=x.parcel_id;hit='';drawLine();$('track').scrollIntoView()};
+    td.append(open);
+    tr.append(td,...['historical_net_inr','live_net_inr','net_price_inr','awaiting_approval_inr'].map(k=>el('td',inr(x[k]))));
+    return tr;
+  }));
+  $('sheet').replaceChildren(table);
+}
+
 function drawLine(){
+  const id=$('product').value;
+  $('one').hidden=!id;$('one').href='api/report.csv?parcel='+encodeURIComponent(id);
   const list=rows.filter(r=>r.parcel_id===$('product').value).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
   let total=0;
   $('line').replaceChildren(...list.map(r=>{
@@ -117,7 +134,7 @@ function drawLine(){
     }
     return li;
   }));
-  $('total').textContent=`${list.length} checkpoints. Approved for billing: ${inr(total)}`;
+  $('total').textContent=!$('product').value?'':`${list.length} checkpoints. Approved for billing: ${inr(total)}`;
 }
 
 async function load(){
@@ -133,9 +150,11 @@ async function load(){
   rows=data.rows;
   $('log').replaceChildren(...data.log.map(l=>el('p',`${l.time} ${l.text}`)));
   const chosen=$('product').value,ids=[...new Set(rows.map(r=>r.parcel_id))].sort();
-  $('product').replaceChildren(...ids.map(id=>new Option(id,id)));
+  $('product').replaceChildren(...ids.map(id=>new Option(id,id)),);
+  $('product').prepend(new Option('Select a product',''));
+  $('product').value='';
   if(ids.includes(chosen))$('product').value=chosen;
-  draw();
+  draw();drawSheet();
 }
 $('product').onchange=()=>{hit='';drawLine()};
 $('find').oninput=()=>{
@@ -143,6 +162,9 @@ $('find').oninput=()=>{
   const r=rows.find(r=>[r.event_id,r.job_id,r.parcel_id].includes(q));
   if(r){$('product').value=r.parcel_id;hit=r.event_id===q||r.job_id===q?r.event_id:'';drawLine()}
 };
+$('view').onclick=()=>{$('sheet').hidden=!$('sheet').hidden;$('view').textContent=$('sheet').hidden?'View datasheet':'Close datasheet';drawSheet()};
+$('add').onclick=()=>$('file').click();
+$('more').onclick=()=>{all=!all;draw()};
 $('file').onchange=async()=>{const f=$('file').files[0];if(f)await post('api/import',await f.text());$('file').value=''};
 load();setInterval(load,3000);
 </script>

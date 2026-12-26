@@ -1,12 +1,18 @@
 """Portguard: portguard.db is the live state. Run: python server.py  ->  http://localhost:8000"""
-import csv, io, json, sqlite3, threading
+import csv, io, json, math, sqlite3, threading
+from collections import Counter
+from urllib.parse import parse_qs, urlsplit
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
 COLS = "event_id,parcel_id,timestamp,zone,device_id,asset_id,job_id,service,quantity,unit,rate_inr,status,approval".split(",")
-db = sqlite3.connect(HERE / "port-data" / "portguard.db", check_same_thread=False)
+DB = HERE / "database" / "portguard.db"  # central live database; port-data stays untouched
+DB.parent.mkdir(exist_ok=True)
+if (HERE / "port-data" / "portguard.db").exists() and not DB.exists():
+    (HERE / "port-data" / "portguard.db").rename(DB)  # keep decisions saved by the earlier version
+db = sqlite3.connect(DB, check_same_thread=False)
 db.row_factory = sqlite3.Row
 lock = threading.RLock()
 db.executescript(f"""
@@ -14,6 +20,80 @@ CREATE TABLE IF NOT EXISTS events({",".join(c + " TEXT" for c in COLS)}, decisio
 CREATE TABLE IF NOT EXISTS seen(message TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS log(n INTEGER PRIMARY KEY, time TEXT, text TEXT);
 """)
+
+TARIFF = {"gate_pass": ("crossing", 40), "cargo_transfer": ("tonne", 85), "reefer_power": ("kWh", 12), "yard_cleaning": ("minute", 5)}
+
+def num(x):
+    try:
+        v = float(x)
+        return v if math.isfinite(v) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+def state(r):
+    """The one place billing rules live: (colour class, label)."""
+    if r["service"] == "safety_alert":
+        if r["approval"] == "approved": return "ok", "Safety incident approved, never charged"
+        if r["status"] == "verified": return "wait", "Safety incident verified"
+        return "safety", "Safety incident, never charged"
+    t = TARIFF.get(r["service"])
+    if not t: return "bad", "Held: unknown service"
+    if not r["device_id"]: return "bad", "Held: device evidence missing"
+    if r["unit"] != t[0]: return "bad", "Held: wrong unit"
+    if not num(r["quantity"]) > 0: return "bad", "Held: quantity is zero or invalid"
+    if num(r["rate_inr"]) != t[1]: return "bad", "Held: rate does not match tariff"
+    if r["status"] != "verified": return "bad", "Not billed: verification failed" if r["status"] == "failed" else "Not billed: not yet verified"
+    if r["decision"] == "hold": return "wait", "Held by supervisor"
+    if r["approval"] != "approved": return "wait", "Awaiting approval"
+    return "ok", "Approved for billing"
+
+def report():
+    """One line per product, built from the live database."""
+    out, why = {}, {}
+    with lock:
+        rows = db.execute("SELECT * FROM events ORDER BY parcel_id").fetchall()
+    for r in rows:
+        p = r["parcel_id"]
+        line = out.setdefault(p, {"parcel_id": p, **{s + "_inr": 0 for s in TARIFF}, "historical_net_inr": 0,
+                                  "live_net_inr": 0, "net_price_inr": 0, "awaiting_approval_inr": 0, "safety_incidents": 0})
+        cls, label = state(r)
+        value = round(num(r["quantity"]) * num(r["rate_inr"]), 2)
+        if r["service"] == "safety_alert":
+            line["safety_incidents"] += 1
+        elif cls == "ok":
+            line[r["service"] + "_inr"] += value
+            line["live_net_inr" if r["event_id"].startswith("LIVE-") else "historical_net_inr"] += value
+            line["net_price_inr"] += value
+        else:
+            if label == "Awaiting approval":
+                line["awaiting_approval_inr"] += value
+            why.setdefault(p, Counter())[label] += 1
+    for p, line in out.items():
+        line["exceptions"] = "; ".join(f"{k} x{n}" for k, n in why.get(p, {}).items())
+    return list(out.values())
+
+def records(parcel):
+    """Every line of one product, ending with its net price."""
+    with lock:
+        rows = db.execute("SELECT * FROM events WHERE parcel_id=? ORDER BY timestamp", (parcel,)).fetchall()
+    out = []
+    for r in rows:
+        cls, label = state(r)
+        out.append({**{c: r[c] for c in COLS}, "billing_state": label,
+                    "net_amount_inr": round(num(r["quantity"]) * num(r["rate_inr"]), 2)
+                    if cls == "ok" and r["service"] != "safety_alert" else 0})
+    out.append({**{c: "" for c in COLS}, "parcel_id": parcel, "billing_state": "NET PRICE",
+                "net_amount_inr": round(sum(x["net_amount_inr"] for x in out), 2)})
+    return out
+
+def to_csv(lines):
+    safe = lambda v: "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v  # no spreadsheet formulas
+    f = io.StringIO()
+    if lines:
+        w = csv.DictWriter(f, fieldnames=list(lines[0]))
+        w.writeheader()
+        w.writerows({k: safe(v) for k, v in x.items()} for x in lines)
+    return f.getvalue().encode("utf-8")
 
 def note(text):
     db.execute("INSERT INTO log(time,text) VALUES(?,?)", (datetime.now().strftime("%H:%M:%S"), text))
@@ -67,7 +147,7 @@ def import_csv(text):
 def decide(m):
     eid, choice = m.get("event_id"), m.get("decision")
     r = db.execute("SELECT * FROM events WHERE event_id=?", (eid,)).fetchone()
-    if not r or choice not in ("approve", "hold") or r["service"] == "safety_alert":
+    if not r or choice not in ("approve", "hold") or state(r)[0] not in ("ok", "wait"):
         return 400, "That record cannot be approved or held"
     if choice == "approve":
         db.execute("UPDATE events SET approval='approved', decision='approve' WHERE event_id=?", (eid,))
@@ -77,11 +157,13 @@ def decide(m):
     return 200, f"{eid}: {choice} saved"
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, body, kind="application/json"):
+    def send(self, code, body, kind="application/json", filename=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -89,9 +171,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             return self.send(200, (HERE / "app" / "app.html").read_bytes(), "text/html; charset=utf-8")
+        url = urlsplit(self.path)
+        if url.path == "/api/report":
+            return self.send(200, report())
+        if url.path == "/api/report.csv":
+            parcel = parse_qs(url.query).get("parcel", [""])[0]
+            safe_name = "".join(c for c in parcel if c.isalnum())
+            return self.send(200, to_csv(records(parcel) if parcel else report()), "text/csv; charset=utf-8",
+                             f"portguard_{safe_name or 'datasheet'}.csv")
         if self.path == "/api/rows":
             with lock:
-                rows = [dict(r) for r in db.execute("SELECT * FROM events")]
+                rows = [dict(r, state=state(r)) for r in db.execute("SELECT * FROM events")]
                 log = [dict(r) for r in db.execute("SELECT time,text FROM log ORDER BY n DESC LIMIT 8")]
             return self.send(200, {"rows": rows, "log": log})
         self.send(404, {"result": "not found"})
